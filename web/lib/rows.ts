@@ -23,6 +23,7 @@ export function toProfile(r: Row): Profile {
     // Magic-link accounts have no name until they set one; fall back to the email's first part.
     full_name: r.full_name || (r.email ? String(r.email).split("@")[0] : "Student"),
     phone: opt(r.phone),
+    whatsapp: opt(r.whatsapp),
     created_at: r.created_at,
   };
 }

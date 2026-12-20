@@ -76,7 +76,7 @@ async function ListingPanel({ p }: { p: Property }) {
             {p.status === "approved" && (
               <>
                 <span className="flex items-center gap-1"><Icon name="whatsapp" className="size-4" /> {stats.whatsapp} WhatsApp</span>
-                <span className="flex items-center gap-1"><Icon name="phone" className="size-4" /> {stats.call} calls</span>
+                <span className="flex items-center gap-1"><Icon name="phone" className="size-4" /> {stats.call} call{stats.call === 1 ? "" : "s"}</span>
                 <span className="text-slate-400">last 30 days</span>
               </>
             )}

@@ -20,6 +20,7 @@ export type Profile = {
   full_name: string;
   email: string;
   phone?: string;
+  whatsapp?: string;
   created_at: string;
 };
 

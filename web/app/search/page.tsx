@@ -7,7 +7,7 @@ import { FilterPanel, SortSelect } from "@/components/search/filter-panel";
 import { ListingCard } from "@/components/listing";
 import { SearchMap } from "@/components/map/lazy";
 import { Icon } from "@/components/icons";
-import { ButtonLink, Card, EmptyState } from "@/components/ui";
+import { ButtonLink, Card, EmptyState, Notice } from "@/components/ui";
 
 export const metadata: Metadata = { title: "Find a boarding" };
 
@@ -69,9 +69,24 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
             </div>
           )}
 
-          {total === 0 ? (
+          {q.view === "map" && (
+            <>
+              {total === 0 && (
+                <Notice tone="blue" icon="info" className="mb-3">
+                  {chips.length ? "No boardings match all of these filters. " : "No boardings with free beds are listed yet. "}
+                  {suggestion && (
+                    <Link href={`/search${toSearchString(q, { ...suggestion.remove, page: 1 })}`} className="font-medium underline">
+                      Remove &quot;{suggestion.label}&quot; to see {suggestion.count}.
+                    </Link>
+                  )}
+                </Notice>
+              )}
+              <SearchMap rows={mapRows} near={near} />
+            </>
+          )}
+          {q.view === "list" && total === 0 && (
             <Card>
-              <EmptyState icon="search" title="No boardings match all of these filters">
+              <EmptyState icon="search" title={chips.length ? "No boardings match all of these filters" : "No boardings listed yet"}>
                 {suggestion ? (
                   <>
                     Remove <strong>&quot;{suggestion.label}&quot;</strong> to see {suggestion.count} more.
@@ -81,14 +96,18 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
                       </ButtonLink>
                     </div>
                   </>
-                ) : (
+                ) : chips.length ? (
                   "Try a wider distance or a higher maximum rent."
+                ) : (
+                  <>
+                    We&apos;re adding boardings near the University of Peradeniya. Check back soon.
+                    <div className="mt-3"><ButtonLink href="/owners" variant="secondary" size="sm">Own a boarding? List it free</ButtonLink></div>
+                  </>
                 )}
               </EmptyState>
             </Card>
-          ) : q.view === "map" ? (
-            <SearchMap rows={mapRows} near={near} />
-          ) : (
+          )}
+          {q.view === "list" && total > 0 && (
             <div className="grid gap-3">
               {rows.map((row) => <ListingCard key={row.id} row={row} nearPin={!!near} />)}
               {rows.length < total && (

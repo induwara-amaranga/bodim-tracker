@@ -21,7 +21,8 @@ function check<T>(res: { data: T; error: { message: string } | null }): T {
 
 /** The university every listing belongs to (seeded row 'peradeniya', or UNIVERSITY_ID). */
 export const universityId = cache(async (): Promise<string> => {
-  if (process.env.UNIVERSITY_ID) return process.env.UNIVERSITY_ID;
+  const fromEnv = process.env.UNIVERSITY_ID?.trim();
+  if (fromEnv && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(fromEnv)) return fromEnv;
   const supabase = await supabaseServer();
   const { data } = await supabase.from("universities").select("id").eq("slug", "peradeniya").maybeSingle();
   if (!data) throw new Error("No university row. Run supabase/seed.sql in the Supabase SQL Editor.");

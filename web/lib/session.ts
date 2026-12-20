@@ -4,6 +4,7 @@ import "server-only";
 import { cache } from "react";
 import { redirect } from "next/navigation";
 import { supabaseServer } from "./supabase/server";
+import { supabaseAdmin } from "./supabase/admin";
 import { toProfile } from "./rows";
 import type { Profile, Role } from "./types";
 
@@ -12,7 +13,15 @@ export const currentUser = cache(async (): Promise<Profile | undefined> => {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return undefined;
   const { data } = await supabase.from("profiles").select("*").eq("id", user.id).maybeSingle();
-  return data ? toProfile(data) : undefined;
+  if (data) return toProfile(data);
+  // Signed in but no profile row (the sign-up trigger didn't run): create it so the user isn't stuck signed out.
+  const meta = user.user_metadata ?? {};
+  const { data: created } = await supabaseAdmin()
+    .from("profiles")
+    .upsert({ id: user.id, email: user.email, full_name: meta.full_name ?? meta.name ?? null }, { onConflict: "id", ignoreDuplicates: true })
+    .select("*")
+    .maybeSingle();
+  return created ? toProfile(created) : undefined;
 });
 
 export async function requireUser(next = "/") {
