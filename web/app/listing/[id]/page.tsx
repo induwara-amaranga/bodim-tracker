@@ -1,0 +1,267 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { approvedReviews, capacityOf, getListingForViewer, getProperty, myReview } from "@/lib/data";
+import { currentUser } from "@/lib/session";
+import { BILL_LABEL, CAMPUS, GENDER_LABEL, ROOM_TYPE_LABEL } from "@/lib/constants";
+import { distanceLabel, freshness, haversine, lkr, priceRange, publicPoint, shortDate, walkMinutes } from "@/lib/format";
+import type { Property } from "@/lib/types";
+import { ContactButtons, EnquiryForm, ReportButton, ReviewForm } from "@/components/listing-actions";
+import { FacilityList, FreshnessBadge, GenderBadge, PhotoTile, RatingInline, StatusBadge, VerifiedBadge } from "@/components/listing";
+import { RatingSummary, ReviewItem } from "@/components/reviews";
+import { ListingMap } from "@/components/map/lazy";
+import { Icon } from "@/components/icons";
+import { Badge, Card, CardHeader, Notice } from "@/components/ui";
+
+type Props = { params: Promise<{ id: string }> };
+
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
+  const p = getProperty((await params).id);
+  if (!p || p.status !== "approved") return { title: "Boarding not found" };
+  const free = p.rooms.reduce((a, r) => a + (r.status === "available" ? r.vacant_beds : 0), 0);
+  return {
+    title: `${p.title} · ${free} beds free · ${GENDER_LABEL[p.gender_policy]} · ${p.area}`,
+    description: p.description.slice(0, 160),
+  };
+}
+
+export default async function ListingPage({ params }: Props) {
+  const { id } = await params;
+  const user = await currentUser();
+  const p = getListingForViewer(id, user);
+  if (!p) notFound();
+
+  const point = publicPoint(p.lat, p.lng, p.show_exact_location);
+  const distance = haversine(point, CAMPUS);
+  const reviews = approvedReviews(p.id);
+  const mine = user?.role === "student" ? myReview(p.id, user.id) : undefined;
+  const available = p.rooms.filter((r) => r.status === "available");
+  const free = available.reduce((a, r) => a + r.vacant_beds, 0);
+  const isManager = user && (user.role === "admin" || p.owner_id === user.id);
+  const live = p.status === "approved" && freshness(p.last_confirmed_at) !== "expired";
+
+  return (
+    <div className="mx-auto max-w-6xl px-4 py-6">
+      <Link href="/search" className="mb-3 inline-flex items-center gap-1 text-sm text-slate-500 hover:text-slate-800">
+        <Icon name="arrowLeft" className="size-4" /> Back to search
+      </Link>
+
+      {isManager && (
+        <Notice tone="blue" className="mb-4">
+          You manage this listing. <StatusBadge status={p.status} />{" "}
+          <Link className="font-medium underline" href={user.role === "admin" ? `/admin/listings/${p.id}` : `/owner/listings/${p.id}/edit/details`}>
+            {user.role === "admin" ? "Open in admin" : "Edit listing"}
+          </Link>
+        </Notice>
+      )}
+      {p.status === "approved" && !live && (
+        <Notice tone="amber" className="mb-4">This listing hasn&apos;t been confirmed for over 30 days, so it&apos;s hidden from search. Availability may have changed.</Notice>
+      )}
+
+      <Gallery p={p} />
+
+      <div className="mt-6 grid gap-6 lg:grid-cols-[1fr_340px]">
+        <div className="min-w-0 space-y-6">
+          <div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <GenderBadge g={p.gender_policy} />
+              {p.verified_at && <VerifiedBadge />}
+              <FreshnessBadge at={p.last_confirmed_at} long />
+            </div>
+            <h1 className="mt-2 text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">{p.title}</h1>
+            <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-slate-600">
+              <span className="flex items-center gap-1"><Icon name="pin" className="size-4" /> {p.area}{p.address_hint && ` · ${p.address_hint}`}</span>
+              <span className="flex items-center gap-1"><Icon name="walk" className="size-4" /> {distanceLabel(distance)} from campus, ~{walkMinutes(distance)} min walk</span>
+            </p>
+            <RatingInline avg={p.rating_avg} count={p.rating_count} className="mt-2" />
+          </div>
+
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <Fact icon="bed" label="Free beds" value={String(free)} highlight />
+            <Fact icon="users" label="Boarding holds" value={`${capacityOf(p)} people`} />
+            <Fact icon="building" label="Rooms" value={String(p.rooms.length)} />
+            <Fact icon="calendar" label="Advance" value={p.advance_amount ? lkr(p.advance_amount) : "None"} />
+          </div>
+
+          {p.description && <p className="whitespace-pre-line text-slate-700">{p.description}</p>}
+
+          <Card>
+            <CardHeader title="Rooms" description={`This boarding holds up to ${capacityOf(p)} people in ${p.rooms.length} room${p.rooms.length === 1 ? "" : "s"}.`} />
+            <RoomsTable p={p} />
+          </Card>
+
+          <Card>
+            <CardHeader title="Costs" />
+            <CostBreakdown p={p} />
+          </Card>
+
+          <Card className="p-5">
+            <h2 className="mb-3 font-semibold text-slate-900">Facilities</h2>
+            <FacilityList keys={p.facilities} />
+            {p.house_rules && (
+              <>
+                <h2 className="mb-2 mt-6 font-semibold text-slate-900">House rules</h2>
+                <ul className="list-disc space-y-1 pl-5 text-sm text-slate-700">
+                  {p.house_rules.split("\n").filter(Boolean).map((r) => <li key={r}>{r}</li>)}
+                </ul>
+              </>
+            )}
+          </Card>
+
+          <Card className="p-5">
+            <div className="mb-3 flex items-center justify-between">
+              <h2 className="font-semibold text-slate-900">Location</h2>
+              <a
+                href={`https://www.google.com/maps/search/?api=1&query=${point[0]},${point[1]}`}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 text-sm font-medium text-brand-700 hover:underline"
+              >
+                Open in Google Maps <Icon name="external" className="size-3.5" />
+              </a>
+            </div>
+            <ListingMap point={point} approximate={!p.show_exact_location} />
+            {!p.show_exact_location && <p className="mt-2 text-xs text-slate-500">The owner shows an approximate area (about 250 m). Ask them for the exact address.</p>}
+          </Card>
+
+          <Card id="reviews" className="p-5">
+            <h2 className="mb-4 font-semibold text-slate-900">Student reviews</h2>
+            <RatingSummary avg={p.rating_avg} count={p.rating_count} reviews={reviews} />
+            {reviews.length > 0 && <div className="mt-4 divide-y divide-slate-100 border-t border-slate-100">{reviews.map((r) => <ReviewItem key={r.id} r={r} />)}</div>}
+            <div className="mt-4 border-t border-slate-100 pt-4">
+              <h3 className="mb-3 font-medium text-slate-900">{mine ? "Your review" : "Stayed here? Write a review"}</h3>
+              {!user ? (
+                <p className="text-sm text-slate-600">
+                  <Link href={`/login?next=/listing/${p.id}%23reviews`} className="font-medium text-brand-700 hover:underline">Sign in as a student</Link> to rate and review this boarding.
+                </p>
+              ) : user.role !== "student" ? (
+                <p className="text-sm text-slate-500">Only student accounts can review boardings.</p>
+              ) : p.status !== "approved" ? null : (
+                <ReviewForm id={p.id} existing={mine} />
+              )}
+            </div>
+          </Card>
+        </div>
+
+        <aside className="space-y-4 lg:sticky lg:top-20 lg:self-start">
+          <Card className="p-5">
+            <p className="text-sm text-slate-500">Rent per person</p>
+            <p className="text-2xl font-bold text-slate-900">{priceRange(Math.min(...p.rooms.map((r) => r.rent_min)), Math.max(...p.rooms.map((r) => r.rent_max)))}</p>
+            <p className="text-sm text-slate-500">per month · {free} bed{free === 1 ? "" : "s"} free</p>
+            <div className="mt-4">{p.status === "approved" ? <ContactButtons id={p.id} title={p.title} /> : <p className="text-sm text-slate-500">Contact buttons appear once the listing is live.</p>}</div>
+            <p className="mt-3 text-xs text-slate-500">
+              Never pay an advance before visiting. <Link href="/safety" className="underline">Safety tips</Link>
+            </p>
+          </Card>
+          <Card className="p-5">
+            <h2 className="mb-3 font-semibold text-slate-900">Send an enquiry</h2>
+            <EnquiryForm id={p.id} signedIn={!!user} isStudent={user?.role === "student"} />
+          </Card>
+          <div className="px-1 text-sm text-slate-500">
+            {p.verified_at && <p className="mb-2 flex items-start gap-1.5"><Icon name="shield" className="mt-0.5 size-4 text-brand-600" /> Verified on {shortDate(p.verified_at)}: our team spoke to the owner and checked the location.</p>}
+            <ReportButton id={p.id} />
+          </div>
+        </aside>
+      </div>
+    </div>
+  );
+}
+
+function Gallery({ p }: { p: Property }) {
+  const [first, ...rest] = p.photos;
+  if (!first) return <PhotoTile photo={null} className="h-56 w-full rounded-xl" />;
+  return (
+    <div className="grid h-64 grid-cols-4 grid-rows-2 gap-2 overflow-hidden rounded-xl sm:h-80">
+      <PhotoTile photo={first} className="col-span-4 row-span-2 h-full w-full sm:col-span-2" />
+      {rest.slice(0, 4).map((ph) => <PhotoTile key={ph.id} photo={ph} className="hidden h-full w-full sm:flex" />)}
+    </div>
+  );
+}
+
+function Fact({ icon, label, value, highlight }: { icon: Parameters<typeof Icon>[0]["name"]; label: string; value: string; highlight?: boolean }) {
+  return (
+    <div className={highlight ? "rounded-xl bg-green-50 p-3 ring-1 ring-green-200" : "rounded-xl bg-white p-3 ring-1 ring-slate-200"}>
+      <p className="flex items-center gap-1 text-xs text-slate-500"><Icon name={icon} className="size-3.5" /> {label}</p>
+      <p className={highlight ? "mt-1 text-lg font-semibold text-green-800" : "mt-1 text-lg font-semibold text-slate-900"}>{value}</p>
+    </div>
+  );
+}
+
+function RoomsTable({ p }: { p: Property }) {
+  if (!p.rooms.length) return <p className="p-5 text-sm text-slate-500">No rooms added yet.</p>;
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full text-left text-sm">
+        <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
+          <tr>
+            <th className="px-5 py-2.5 font-medium">Room</th>
+            <th className="px-3 py-2.5 font-medium">Type</th>
+            <th className="px-3 py-2.5 font-medium">Beds</th>
+            <th className="px-3 py-2.5 font-medium">Free</th>
+            <th className="px-3 py-2.5 font-medium">Size</th>
+            <th className="px-5 py-2.5 font-medium">Price / month</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-slate-100">
+          {p.rooms.map((r) => (
+            <tr key={r.id} className={r.status !== "available" ? "text-slate-400" : undefined}>
+              <td className="px-5 py-3">
+                <p className="font-medium text-slate-900">{r.label}</p>
+                {r.attached_bath && <p className="text-xs text-slate-500">Attached bathroom</p>}
+              </td>
+              <td className="px-3 py-3">{ROOM_TYPE_LABEL[r.room_type]}</td>
+              <td className="px-3 py-3">{r.total_beds}</td>
+              <td className="px-3 py-3">
+                {r.status === "available" ? (
+                  <span className="font-semibold text-green-700">{r.vacant_beds}</span>
+                ) : (
+                  <Badge tone={r.status === "reserved" ? "amber" : "slate"}>{r.status === "reserved" ? "Reserved" : "Full"}</Badge>
+                )}
+                {r.status === "available" && r.available_from > new Date().toISOString().slice(0, 10) && (
+                  <p className="text-xs text-slate-500">from {shortDate(r.available_from)}</p>
+                )}
+              </td>
+              <td className="px-3 py-3 whitespace-nowrap">{r.floor_area_sqft} sq ft</td>
+              <td className="px-5 py-3">
+                <p className="whitespace-nowrap font-medium text-slate-900">{priceRange(r.rent_min, r.rent_max)}</p>
+                {r.rent_note && <p className="text-xs text-slate-500">{r.rent_note}</p>}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function CostBreakdown({ p }: { p: Property }) {
+  const min = Math.min(...p.rooms.map((r) => r.rent_min));
+  const max = Math.max(...p.rooms.map((r) => r.rent_max));
+  const bill = (policy: Property["electricity"], note?: string) => `${BILL_LABEL[policy]}${note ? `: ${note}` : ""}`;
+  const rows: [string, string][] = [
+    ["Rent per person", p.rooms.length ? `${priceRange(min, max)} / month (see each room above)` : "–"],
+    ["Advance", p.advance_amount ? `${lkr(p.advance_amount)}${p.advance_months ? ` (${p.advance_months} months)` : ""}` : "None"],
+    ["Electricity", bill(p.electricity, p.electricity_note)],
+    ["Water", bill(p.water, p.water_note)],
+    ["Other", p.other_charges ?? "None"],
+  ];
+  return (
+    <dl className="divide-y divide-slate-100 text-sm">
+      {rows.map(([k, v]) => (
+        <div key={k} className="grid grid-cols-[140px_1fr] gap-3 px-5 py-3">
+          <dt className="text-slate-500">{k}</dt>
+          <dd className="text-slate-800">{v}</dd>
+        </div>
+      ))}
+      {p.rooms.length > 0 && (
+        <div className="grid grid-cols-[140px_1fr] gap-3 bg-slate-50 px-5 py-3">
+          <dt className="font-semibold text-slate-900">To move in</dt>
+          <dd className="font-semibold text-slate-900">
+            {priceRange(min + p.advance_amount, max + p.advance_amount)} <span className="font-normal text-slate-500">(first month + advance)</span>
+          </dd>
+        </div>
+      )}
+    </dl>
+  );
+}
+

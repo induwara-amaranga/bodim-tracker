@@ -1,0 +1,373 @@
+"use client";
+import { useRef, useState, useTransition } from "react";
+import {
+  addPhoto, continueFromPhotos, createListing, deletePhoto, deleteRoom, movePhoto, saveContact, saveDetails,
+  saveFacilities, saveLocation, saveRoom,
+} from "@/lib/actions/owner";
+import { compressToDataUrl } from "@/lib/compress";
+import { AREAS, CAMPUS, FACILITIES, FACILITY_KEYS } from "@/lib/constants";
+import { cn, displayPhone, priceRange } from "@/lib/format";
+import type { LatLng, Property, Room } from "@/lib/types";
+import { ActionForm, Field, FieldError, Spinner, SubmitButton } from "./forms";
+import { Icon } from "./icons";
+import { PhotoTile } from "./listing";
+import { PinPicker } from "./map/lazy";
+import { Button, Card, Input, Label, Notice, Select, Textarea } from "./ui";
+
+const today = () => new Date().toISOString().slice(0, 10);
+
+function Choice({ name, options, defaultValue }: { name: string; options: { value: string; label: string; hint?: string }[]; defaultValue?: string }) {
+  return (
+    <div className="grid gap-2 sm:grid-cols-3">
+      {options.map((o) => (
+        <label key={o.value} className="flex cursor-pointer items-start gap-2 rounded-lg border border-slate-300 bg-white p-3 text-sm has-[:checked]:border-brand-500 has-[:checked]:bg-brand-50">
+          <input type="radio" name={name} value={o.value} defaultChecked={defaultValue === o.value} className="mt-0.5 accent-brand-600" />
+          <span><span className="font-medium text-slate-900">{o.label}</span>{o.hint && <span className="block text-xs text-slate-500">{o.hint}</span>}</span>
+        </label>
+      ))}
+    </div>
+  );
+}
+
+// ---------- Step 1: details ----------
+export function DetailsForm({ p }: { p?: Property }) {
+  return (
+    <ActionForm action={p ? saveDetails.bind(null, p.id) : createListing} className="space-y-5">
+      <Field name="title" label="Boarding name" hint="e.g. Lakeview Boarding House">
+        <Input id="title" name="title" defaultValue={p?.title} maxLength={80} />
+      </Field>
+      <Field name="area" label="Area">
+        <Select id="area" name="area" defaultValue={p?.area ?? ""}>
+          <option value="" disabled>Choose an area</option>
+          {AREAS.map((a) => <option key={a}>{a}</option>)}
+        </Select>
+      </Field>
+      <div>
+        <Label>Who can stay?</Label>
+        <Choice name="gender_policy" defaultValue={p?.gender_policy} options={[
+          { value: "male", label: "Boys only" }, { value: "female", label: "Girls only" }, { value: "mixed", label: "Mixed", hint: "Boys and girls" },
+        ]} />
+        <FieldError name="gender_policy" />
+      </div>
+      <Field name="description" label="Description" optional hint="What makes it a good place to stay? Distance to faculties, bus routes, quietness…">
+        <Textarea id="description" name="description" rows={4} defaultValue={p?.description} />
+      </Field>
+      <SubmitButton icon="arrowRight">Save and continue</SubmitButton>
+    </ActionForm>
+  );
+}
+
+// ---------- Step 2: contact and costs ----------
+export function ContactForm({ p }: { p: Property }) {
+  return (
+    <ActionForm action={saveContact.bind(null, p.id)} className="space-y-6">
+      <section className="space-y-4">
+        <h3 className="font-semibold text-slate-900">Contact</h3>
+        <p className="-mt-2 text-sm text-slate-500">Shown to students only when they tap WhatsApp or Call.</p>
+        <Field name="contact_name" label="Contact name">
+          <Input id="contact_name" name="contact_name" defaultValue={p.contact?.name} />
+        </Field>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field name="phone" label="Phone">
+            <Input id="phone" name="phone" inputMode="tel" placeholder="07X XXX XXXX" defaultValue={p.contact ? displayPhone(p.contact.phone) : ""} />
+          </Field>
+          <Field name="whatsapp" label="WhatsApp" optional hint="Leave empty if it's the same as the phone">
+            <Input id="whatsapp" name="whatsapp" inputMode="tel" placeholder="07X XXX XXXX" defaultValue={p.contact?.whatsapp && p.contact.whatsapp !== p.contact.phone ? displayPhone(p.contact.whatsapp) : ""} />
+          </Field>
+        </div>
+      </section>
+      <section className="space-y-4 border-t border-slate-100 pt-5">
+        <h3 className="font-semibold text-slate-900">Costs</h3>
+        <p className="-mt-2 text-sm text-slate-500">You&apos;ll add the monthly price range for each room in the Rooms step.</p>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field name="advance_amount" label="Advance (Rs.)" hint="0 if you don't take an advance">
+            <Input id="advance_amount" name="advance_amount" type="number" min={0} step={1000} defaultValue={p.advance_amount || ""} />
+          </Field>
+          <Field name="advance_months" label="That's how many months' rent?" optional>
+            <Input id="advance_months" name="advance_months" type="number" min={0} max={12} step={0.5} defaultValue={p.advance_months ?? ""} />
+          </Field>
+        </div>
+        {(["electricity", "water"] as const).map((k) => (
+          <div key={k} className="grid gap-4 sm:grid-cols-[200px_1fr]">
+            <Field name={k} label={k === "electricity" ? "Electricity" : "Water"}>
+              <Select id={k} name={k} defaultValue={p[k]}>
+                <option value="included">Included in rent</option>
+                <option value="separate">Paid separately</option>
+                <option value="fixed">Fixed monthly charge</option>
+              </Select>
+            </Field>
+            <Field name={`${k}_note`} label="Details" optional>
+              <Input id={`${k}_note`} name={`${k}_note`} placeholder={k === "electricity" ? "e.g. shared meter, about Rs. 1,000" : "e.g. 24-hour supply"} defaultValue={p[`${k}_note`]} />
+            </Field>
+          </div>
+        ))}
+        <Field name="other_charges" label="Other charges" optional>
+          <Input id="other_charges" name="other_charges" placeholder="e.g. Rs. 300 a month for garbage collection" defaultValue={p.other_charges} />
+        </Field>
+      </section>
+      <SubmitButton icon="arrowRight">Save and continue</SubmitButton>
+    </ActionForm>
+  );
+}
+
+// ---------- Step 3: location ----------
+export function LocationForm({ p }: { p: Property }) {
+  const [pos, setPos] = useState<LatLng>(p.pin_set ? [p.lat, p.lng] : CAMPUS);
+  const [picked, setPicked] = useState(p.pin_set); // the campus default is not a real location
+  const pick = (at: LatLng) => { setPos(at); setPicked(true); };
+  const [gpsError, setGpsError] = useState("");
+  const useGps = () =>
+    navigator.geolocation.getCurrentPosition(
+      (g) => { setGpsError(""); pick([g.coords.latitude, g.coords.longitude]); },
+      () => setGpsError("Couldn't get your location. Tap the map instead."),
+      { enableHighAccuracy: true, timeout: 10_000 },
+    );
+  return (
+    <ActionForm action={saveLocation.bind(null, p.id)} className="space-y-5">
+      <div>
+        <Button variant="secondary" onClick={useGps} className="w-full sm:w-auto"><Icon name="pin" className="size-4" /> I&apos;m at the boarding now: use my location</Button>
+        {gpsError && <p className="mt-1 text-xs text-red-600">{gpsError}</p>}
+        <p className="mt-3 mb-1.5 text-sm text-slate-600">Or tap the map / drag the red pin to your gate.</p>
+        <PinPicker value={pos} onChange={pick} />
+        <input type="hidden" name="lat" value={picked ? pos[0] : ""} />
+        <input type="hidden" name="lng" value={picked ? pos[1] : ""} />
+        <FieldError name="lat" />
+      </div>
+      <Field name="address_hint" label="Directions" optional hint="Shown publicly. A landmark is enough, e.g. Near Hindagala temple junction">
+        <Input id="address_hint" name="address_hint" defaultValue={p.address_hint} />
+      </Field>
+      <label className="flex items-start gap-3 rounded-lg border border-slate-200 p-3 text-sm">
+        <input type="checkbox" name="show_exact_location" defaultChecked={p.show_exact_location} className="mt-0.5 size-4 accent-brand-600" />
+        <span>
+          <span className="font-medium text-slate-900">Show the exact location on the map</span>
+          <span className="block text-slate-500">Untick to show only an approximate area (about 250 m). Recommended for girls-only boardings. Students can ask you for the address.</span>
+        </span>
+      </label>
+      <SubmitButton icon="arrowRight">Save and continue</SubmitButton>
+    </ActionForm>
+  );
+}
+
+// ---------- Step 4: facilities and rules ----------
+export function FacilitiesForm({ p }: { p: Property }) {
+  return (
+    <ActionForm action={saveFacilities.bind(null, p.id)} className="space-y-5">
+      <div>
+        <Label>Facilities</Label>
+        <div className="grid gap-2 sm:grid-cols-2">
+          {FACILITY_KEYS.map((k) => (
+            <label key={k} className="flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm has-[:checked]:border-brand-400 has-[:checked]:bg-brand-50">
+              <input type="checkbox" name="facilities" value={k} defaultChecked={p.facilities.includes(k)} className="size-4 accent-brand-600" />
+              {FACILITIES[k]}
+            </label>
+          ))}
+        </div>
+      </div>
+      <Field name="house_rules" label="House rules" optional hint="One rule per line, e.g. Gate closes at 10 pm">
+        <Textarea id="house_rules" name="house_rules" rows={4} defaultValue={p.house_rules} />
+      </Field>
+      <SubmitButton icon="arrowRight">Save and continue</SubmitButton>
+    </ActionForm>
+  );
+}
+
+// ---------- Step 5: rooms ----------
+function RoomForm({ propertyId, room, onDone }: { propertyId: string; room?: Room; onDone: () => void }) {
+  const [type, setType] = useState<Room["room_type"]>(room?.room_type ?? "shared");
+  const [beds, setBeds] = useState(room?.total_beds ?? 2);
+  const [area, setArea] = useState(room?.floor_area_sqft ? String(room.floor_area_sqft) : "");
+  const [len, setLen] = useState("");
+  const [wid, setWid] = useState("");
+  const [fixed, setFixed] = useState(room ? room.rent_min === room.rent_max : false);
+  const [min, setMin] = useState(room?.rent_min ? String(room.rent_min) : "");
+
+  const computeArea = (l: string, w: string) => {
+    const a = Number(l) * Number(w);
+    if (a > 0) setArea(String(Math.round(a)));
+  };
+
+  return (
+    <ActionForm action={saveRoom.bind(null, propertyId, room?.id ?? null)} onSuccess={onDone} hideMessage className="space-y-4 rounded-xl border border-brand-200 bg-brand-50/40 p-4">
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field name="label" label="Room name">
+          <Input id="label" name="label" placeholder="e.g. Room A (upstairs)" defaultValue={room?.label} />
+        </Field>
+        <div>
+          <Label>Single or shared?</Label>
+          <div className="flex gap-2">
+            {(["single", "shared"] as const).map((t) => (
+              <label key={t} className={cn("flex flex-1 cursor-pointer items-center justify-center gap-2 rounded-lg border px-3 py-2 text-sm font-medium capitalize", type === t ? "border-brand-500 bg-white text-brand-800" : "border-slate-300 bg-white text-slate-600")}>
+                <input type="radio" name="room_type" value={t} checked={type === t} onChange={() => { setType(t); if (t === "single") setBeds(1); }} className="sr-only" />
+                {t}
+              </label>
+            ))}
+          </div>
+        </div>
+      </div>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field name="total_beds" label="Beds in this room">
+          <Input id="total_beds" name="total_beds" type="number" min={1} max={12} value={beds} readOnly={type === "single"}
+            onChange={(e) => setBeds(Number(e.target.value))} />
+        </Field>
+        <Field name="vacant_beds" label="Free beds now">
+          <Input id="vacant_beds" name="vacant_beds" type="number" min={0} max={beds} defaultValue={room?.vacant_beds ?? beds} />
+        </Field>
+      </div>
+      <div>
+        <Field name="floor_area_sqft" label="Room size (sq ft)">
+          <div className="flex flex-wrap items-center gap-2">
+            <Input id="floor_area_sqft" name="floor_area_sqft" type="number" min={30} max={1000} value={area} onChange={(e) => setArea(e.target.value)} className="w-28" />
+            <span className="text-sm text-slate-500">or measure:</span>
+            <Input type="number" min={1} placeholder="length ft" aria-label="Room length in feet" value={len} onChange={(e) => { setLen(e.target.value); computeArea(e.target.value, wid); }} className="w-24" />
+            <span className="text-slate-400">×</span>
+            <Input type="number" min={1} placeholder="width ft" aria-label="Room width in feet" value={wid} onChange={(e) => { setWid(e.target.value); computeArea(len, e.target.value); }} className="w-24" />
+          </div>
+        </Field>
+      </div>
+      <div>
+        <div className="flex items-center justify-between">
+          <Label>Monthly price per person (Rs.)</Label>
+          <label className="mb-1.5 flex items-center gap-1.5 text-xs text-slate-600">
+            <input type="checkbox" checked={fixed} onChange={(e) => setFixed(e.target.checked)} className="accent-brand-600" /> Fixed price
+          </label>
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field name="rent_min" label={<span className="text-xs text-slate-500">{fixed ? "Price" : "From"}</span>}>
+            <Input id="rent_min" name="rent_min" type="number" min={1000} step={500} value={min} onChange={(e) => setMin(e.target.value)} />
+          </Field>
+          {fixed ? (
+            <input type="hidden" name="rent_max" value={min} />
+          ) : (
+            <Field name="rent_max" label={<span className="text-xs text-slate-500">Up to</span>}>
+              <Input id="rent_max" name="rent_max" type="number" min={1000} step={500} defaultValue={room?.rent_max} />
+            </Field>
+          )}
+        </div>
+        <Field name="rent_note" label={<span className="text-xs text-slate-500">What changes the price?</span>} optional className="mt-2">
+          <Input id="rent_note" name="rent_note" placeholder="e.g. Rs. 12,000 with meals, or window beds cost more" defaultValue={room?.rent_note} />
+        </Field>
+      </div>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field name="available_from" label="Free beds available from">
+          <Input id="available_from" name="available_from" type="date" defaultValue={room?.available_from ?? today()} />
+        </Field>
+        <label className="flex items-center gap-2 self-end pb-2 text-sm text-slate-700">
+          <input type="checkbox" name="attached_bath" defaultChecked={room?.attached_bath} className="size-4 accent-brand-600" /> Attached bathroom
+        </label>
+      </div>
+      <div className="flex gap-2">
+        <SubmitButton icon="check">{room ? "Save room" : "Add room"}</SubmitButton>
+        <Button variant="ghost" onClick={onDone}>Cancel</Button>
+      </div>
+    </ActionForm>
+  );
+}
+
+export function RoomsEditor({ p, next }: { p: Property; next: string }) {
+  const [editing, setEditing] = useState<string | "new" | null>(p.rooms.length ? null : "new");
+  const [pending, start] = useTransition();
+  const capacity = p.rooms.reduce((a, r) => a + r.total_beds, 0);
+  return (
+    <div className="space-y-4">
+      <Notice tone="blue">Every room needs single or shared, beds, size and a price range. Students filter on all of these.</Notice>
+      {p.rooms.map((r) =>
+        editing === r.id ? (
+          <RoomForm key={r.id} propertyId={p.id} room={r} onDone={() => setEditing(null)} />
+        ) : (
+          <Card key={r.id} className="flex flex-wrap items-center justify-between gap-3 p-4">
+            <div>
+              <p className="font-medium text-slate-900">{r.label}</p>
+              <p className="text-sm text-slate-600">
+                {r.room_type === "single" ? "Single" : "Shared"} · {r.total_beds} bed{r.total_beds === 1 ? "" : "s"} ({r.vacant_beds} free) · {r.floor_area_sqft} sq ft · {priceRange(r.rent_min, r.rent_max)}
+              </p>
+              {r.rent_note && <p className="text-xs text-slate-500">{r.rent_note}</p>}
+            </div>
+            <div className="flex gap-1">
+              <Button size="sm" variant="secondary" onClick={() => setEditing(r.id)}><Icon name="edit" className="size-4" /> Edit</Button>
+              <Button size="sm" variant="ghost" disabled={pending} onClick={() => confirm(`Delete ${r.label}?`) && start(() => deleteRoom(p.id, r.id))} aria-label={`Delete ${r.label}`}>
+                <Icon name="trash" className="size-4" />
+              </Button>
+            </div>
+          </Card>
+        ),
+      )}
+      {editing === "new" ? (
+        <RoomForm propertyId={p.id} onDone={() => setEditing(null)} />
+      ) : (
+        <Button variant="secondary" onClick={() => setEditing("new")}><Icon name="plus" className="size-4" /> Add a room</Button>
+      )}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4">
+        <p className="text-sm text-slate-600"><Icon name="users" className="mr-1 inline size-4" /> This boarding holds <strong>{capacity}</strong> people in {p.rooms.length} room{p.rooms.length === 1 ? "" : "s"}.</p>
+        <a href={next} className={cn("inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium", p.rooms.length ? "bg-brand-600 text-white hover:bg-brand-700" : "pointer-events-none bg-slate-200 text-slate-400")} aria-disabled={!p.rooms.length}>
+          Continue <Icon name="arrowRight" className="size-4" />
+        </a>
+      </div>
+    </div>
+  );
+}
+
+// ---------- Step 6: photos ----------
+export function PhotosStep({ p }: { p: Property }) {
+  const input = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState<string>("");
+  const [error, setError] = useState("");
+  const [pending, start] = useTransition();
+  const left = 8 - p.photos.length;
+
+  async function upload(files: FileList | null) {
+    if (!files?.length) return;
+    setError("");
+    const list = Array.from(files).slice(0, left);
+    for (const [i, file] of list.entries()) {
+      setBusy(`Uploading ${i + 1} of ${list.length}…`);
+      try {
+        const dataUrl = await compressToDataUrl(file);
+        const res = await addPhoto(p.id, dataUrl, file.name.replace(/\.\w+$/, "").replace(/[_-]+/g, " "));
+        if (res.message) setError(res.message);
+      } catch {
+        setError(`Couldn't read ${file.name}. Try a JPEG or PNG photo.`);
+      }
+    }
+    setBusy("");
+    if (input.current) input.current.value = "";
+  }
+
+  return (
+    <div className="space-y-4">
+      <p className="text-sm text-slate-600">Add 3–8 clear photos: the front, each room, the bathroom and the kitchen. Please don&apos;t include people. Photos are resized on your phone before upload.</p>
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        {p.photos.map((ph, i) => (
+          <div key={ph.id} className="overflow-hidden rounded-lg border border-slate-200 bg-white">
+            <PhotoTile photo={ph} className="h-28 w-full" label={false} />
+            <div className="flex items-center justify-between gap-1 p-1.5">
+              <span className="truncate text-xs text-slate-600" title={ph.caption}>{i === 0 ? "★ Cover · " : ""}{ph.caption}</span>
+              <span className="flex shrink-0">
+                <button disabled={pending || i === 0} onClick={() => start(() => movePhoto(p.id, ph.id, -1))} className="rounded p-1 text-slate-500 hover:bg-slate-100 disabled:opacity-30" aria-label="Move earlier"><Icon name="up" className="size-3.5" /></button>
+                <button disabled={pending || i === p.photos.length - 1} onClick={() => start(() => movePhoto(p.id, ph.id, 1))} className="rounded p-1 text-slate-500 hover:bg-slate-100 disabled:opacity-30" aria-label="Move later"><Icon name="down" className="size-3.5" /></button>
+                <button disabled={pending} onClick={() => start(() => deletePhoto(p.id, ph.id))} className="rounded p-1 text-slate-500 hover:bg-red-50 hover:text-red-600" aria-label="Delete photo"><Icon name="trash" className="size-3.5" /></button>
+              </span>
+            </div>
+          </div>
+        ))}
+        {left > 0 && (
+          <button
+            onClick={() => input.current?.click()}
+            disabled={!!busy}
+            className="flex h-full min-h-36 flex-col items-center justify-center gap-1 rounded-lg border-2 border-dashed border-slate-300 bg-white text-sm text-slate-500 hover:border-brand-400 hover:text-brand-700"
+          >
+            {busy ? <Spinner className="size-5" /> : <Icon name="camera" className="size-6" />}
+            {busy || `Add photos (${left} left)`}
+          </button>
+        )}
+      </div>
+      <input ref={input} type="file" accept="image/*" multiple hidden onChange={(e) => upload(e.target.files)} />
+      {error && <Notice tone="red">{error}</Notice>}
+      <div className="flex items-center justify-between border-t border-slate-100 pt-4">
+        <p className="text-sm text-slate-500">{p.photos.length} of 8 · at least 3 needed to submit</p>
+        <Button onClick={() => start(() => continueFromPhotos(p.id))} disabled={pending}>
+          Continue <Icon name="arrowRight" className="size-4" />
+        </Button>
+      </div>
+    </div>
+  );
+}
