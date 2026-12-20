@@ -5,8 +5,9 @@ import { Resend } from "resend";
 import { supabaseAdmin } from "./supabase/admin";
 import { makeConfirmToken } from "./token";
 import { SITE_NAME } from "./constants";
+import { siteUrlSync } from "./site";
 
-const SITE = () => (process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000").replace(/\/$/, "");
+const SITE = siteUrlSync;
 const FROM = () => process.env.EMAIL_FROM ?? `${SITE_NAME} <onboarding@resend.dev>`;
 const ADMIN = () => process.env.ADMIN_EMAIL;
 

@@ -1,5 +1,4 @@
 "use server";
-import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
@@ -7,6 +6,7 @@ import { currentUser } from "../session";
 import { supabaseServer } from "../supabase/server";
 import { supabaseAdmin } from "../supabase/admin";
 import { fieldErrors, formToObject, phoneLK, type FormState } from "../schemas";
+import { siteUrl } from "../site";
 
 const optPhone = z.union([z.literal(""), phoneLK]).optional().transform((v) => v || null);
 const profileSchema = z.object({
@@ -39,8 +39,7 @@ export async function changeEmail(_: FormState, fd: FormData): Promise<FormState
   const email = z.string().trim().toLowerCase().email().safeParse(fd.get("email"));
   if (!email.success) return { errors: { email: ["Enter a valid email address"] } };
   if (email.data === user.email.toLowerCase()) return { errors: { email: ["That's already your email"] } };
-  const h = await headers();
-  const site = process.env.NEXT_PUBLIC_SITE_URL?.replace(/\/$/, "") ?? `${h.get("x-forwarded-proto") ?? "http"}://${h.get("host")}`;
+  const site = await siteUrl();
   const supabase = await supabaseServer();
   const { error } = await supabase.auth.updateUser({ email: email.data }, { emailRedirectTo: `${site}/auth/callback?next=/account` });
   if (error) return { message: error.status === 429 ? "Too many emails. Please wait a few minutes." : error.message };

@@ -1,20 +1,14 @@
 "use server";
-import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { currentUser } from "../session";
 import { supabaseServer } from "../supabase/server";
 import type { FormState } from "../schemas";
+import { siteUrl } from "../site";
 
 const safeNext = (next?: string | null) => (next && next.startsWith("/") && !next.startsWith("//") ? next : "/welcome");
 
-/** The site's own origin, for auth redirect links. */
-async function siteUrl() {
-  if (process.env.NEXT_PUBLIC_SITE_URL) return process.env.NEXT_PUBLIC_SITE_URL.replace(/\/$/, "");
-  const h = await headers();
-  return `${h.get("x-forwarded-proto") ?? "http"}://${h.get("host")}`;
-}
 const callback = async (next?: string | null) => `${await siteUrl()}/auth/callback?next=${encodeURIComponent(safeNext(next))}`;
 
 /** Magic-link form (guide 10.2). */
