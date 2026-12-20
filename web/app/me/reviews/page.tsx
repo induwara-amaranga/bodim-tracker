@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { getProperty, reviewsBy } from "@/lib/data";
+import { reviewsBy } from "@/lib/data";
 import { requireUser } from "@/lib/session";
 import { ReviewItem } from "@/components/reviews";
 import { Badge, ButtonLink, Card, EmptyState, PageHeader } from "@/components/ui";
@@ -15,7 +15,7 @@ const STATUS = {
 
 export default async function MyReviews() {
   const user = await requireUser("/me/reviews");
-  const list = reviewsBy(user.id);
+  const list = await reviewsBy(user.id);
   return (
     <div className="mx-auto max-w-3xl px-4 py-8">
       <PageHeader title="My reviews" description="Edit or delete a review from the boarding's page. Edits are checked again before they're published." />
@@ -31,7 +31,7 @@ export default async function MyReviews() {
               <ReviewItem key={r.id} r={r}>
                 <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
                   <Badge tone={STATUS[r.status].tone}>{STATUS[r.status].label}</Badge>
-                  <Link href={`/listing/${r.property_id}#reviews`} className="text-brand-700 hover:underline">{getProperty(r.property_id)?.title} · edit</Link>
+                  <Link href={`/listing/${r.property_id}#reviews`} className="text-brand-700 hover:underline">{r.property_title} · edit</Link>
                 </div>
                 {r.status === "rejected" && r.rejection_reason && <p className="mt-1 text-sm text-red-700">Reason: {r.rejection_reason}</p>}
               </ReviewItem>

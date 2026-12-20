@@ -3,36 +3,42 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { currentUser } from "../session";
-import { db, newId, nowIso } from "../store";
+import { supabaseServer } from "../supabase/server";
+import { supabaseAdmin } from "../supabase/admin";
+import { getProperty, universityId } from "../data";
+import { notifyAdminNewListing } from "../email";
 import { STEPS, type Step } from "../wizard";
 import {
   contactStep, detailsStep, facilitiesStep, fieldErrors, formToObject, locationStep, roomSchema, type FormState,
 } from "../schemas";
 import { CAMPUS } from "../constants";
-import type { Profile, Property, RoomStatus } from "../types";
+import type { RoomStatus } from "../types";
 
 // ---------- helpers ----------
 async function manager() {
   const user = await currentUser();
   if (!user || (user.role !== "owner" && user.role !== "admin")) redirect("/login?next=/owner");
-  return user;
+  return { user, supabase: await supabaseServer() };
 }
-/** SQL: can_manage(property). Owners manage their own listings, the admin manages all. */
-function managed(user: Profile, propertyId: string): Property {
-  const p = db().properties.find((x) => x.id === propertyId);
-  if (!p || (user.role !== "admin" && p.owner_id !== user.id)) throw new Error("Not allowed");
-  return p;
+/** SQL: can_manage(property). RLS returns the row only to its owner or the admin. */
+async function managed(propertyId: string) {
+  const ctx = await manager();
+  const p = await getProperty(propertyId);
+  if (!p || (ctx.user.role !== "admin" && p.owner_id !== ctx.user.id)) throw new Error("Not allowed");
+  return { ...ctx, p };
 }
-function roomOf(user: Profile, roomId: string) {
-  for (const p of db().properties) {
-    const r = p.rooms.find((x) => x.id === roomId);
-    if (r) return { p: managed(user, p.id), r };
-  }
-  throw new Error("Room not found");
+/** The room and its property, if the user manages it (RLS hides other people's drafts). */
+async function roomOf(roomId: string) {
+  const ctx = await manager();
+  const { data: r } = await ctx.supabase.from("rooms").select("*").eq("id", roomId).maybeSingle();
+  if (!r) throw new Error("Room not found");
+  return { ...ctx, r };
 }
-const touch = (p: Property) => { p.last_confirmed_at = nowIso(); }; // SQL: bump_confirmed trigger
+const fail = (error: { message: string } | null): FormState | null => (error ? { message: error.message } : null);
 const done = () => revalidatePath("/", "layout");
 const nextStep = (id: string, step: Step) => redirect(`/owner/listings/${id}/edit/${STEPS[STEPS.indexOf(step) + 1]}`);
+const point = (lat: number, lng: number) => `SRID=4326;POINT(${lng} ${lat})`;
+const nowIso = () => new Date().toISOString();
 
 function claimCode() {
   const abc = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // no 0/O/1/I
@@ -41,127 +47,175 @@ function claimCode() {
 
 // ---------- wizard ----------
 export async function createListing(_: FormState, fd: FormData): Promise<FormState> {
-  const user = await manager();
+  const { user, supabase } = await manager();
   const parsed = detailsStep.safeParse(formToObject(fd));
   if (!parsed.success) return fieldErrors(parsed.error);
   const isAdmin = user.role === "admin";
-  const p: Property = {
-    id: newId("p"), owner_id: isAdmin ? null : user.id, managed_by_admin: isAdmin, claim_code: isAdmin ? claimCode() : undefined,
-    ...parsed.data, description: parsed.data.description ?? "",
-    lat: CAMPUS[0], lng: CAMPUS[1], pin_set: false, show_exact_location: true,
-    facilities: [], advance_amount: 0, electricity: "separate", water: "included", contact: null,
-    status: "draft", last_confirmed_at: nowIso(), rating_avg: null, rating_count: 0, rooms: [], photos: [], created_at: nowIso(),
-  };
-  db().properties.push(p);
+  const { data, error } = await supabase
+    .from("properties")
+    .insert({
+      ...parsed.data,
+      description: parsed.data.description ?? null,
+      university_id: await universityId(),
+      owner_id: isAdmin ? null : user.id,
+      managed_by_admin: isAdmin,
+      status: "draft",
+    })
+    .select("id")
+    .single();
+  if (error) return { message: error.message };
   done();
-  nextStep(p.id, "details");
+  nextStep(data.id, "details");
   return {};
 }
 
 export async function saveDetails(id: string, _: FormState, fd: FormData): Promise<FormState> {
-  const p = managed(await manager(), id);
+  const { supabase } = await managed(id);
   const parsed = detailsStep.safeParse(formToObject(fd));
   if (!parsed.success) return fieldErrors(parsed.error);
-  Object.assign(p, parsed.data, { description: parsed.data.description ?? "" });
+  const { error } = await supabase.from("properties").update({ ...parsed.data, description: parsed.data.description ?? null }).eq("id", id);
+  if (error) return { message: error.message };
   done();
   nextStep(id, "details");
   return {};
 }
 
 export async function saveContact(id: string, _: FormState, fd: FormData): Promise<FormState> {
-  const p = managed(await manager(), id);
+  const { supabase, p } = await managed(id);
   const parsed = contactStep.safeParse(formToObject(fd));
   if (!parsed.success) return fieldErrors(parsed.error);
   const { contact_name, phone, whatsapp, ...costs } = parsed.data;
-  Object.assign(p, costs, { contact: { name: contact_name, phone, whatsapp } });
+  const contact = { contact_name, phone, whatsapp: whatsapp ?? null };
+
+  // property_private is created here, with a placeholder pin until the location step.
+  const res = p.contact
+    ? await supabase.from("property_private").update(contact).eq("property_id", id)
+    : await supabase.from("property_private").insert({
+        property_id: id, ...contact, exact_location: point(...CAMPUS), pin_set: false,
+        claim_code: p.managed_by_admin ? claimCode() : null,
+      });
+  const bad = fail(res.error);
+  if (bad) return bad;
+  const { error } = await supabase.from("properties").update({
+    advance_amount: costs.advance_amount,
+    advance_months: costs.advance_months ?? null,
+    electricity: costs.electricity,
+    electricity_note: costs.electricity_note ?? null,
+    water: costs.water,
+    water_note: costs.water_note ?? null,
+    other_charges: costs.other_charges ?? null,
+  }).eq("id", id);
+  if (error) return { message: error.message };
   done();
   nextStep(id, "contact");
   return {};
 }
 
 export async function saveLocation(id: string, _: FormState, fd: FormData): Promise<FormState> {
-  const p = managed(await manager(), id);
+  const { supabase, p } = await managed(id);
   if (!fd.get("lat") || !fd.get("lng")) {
     return { errors: { lat: ["Tap the map or drag the pin to your boarding's gate first."] }, message: "Please place the pin." };
   }
+  if (!p.contact) return { message: "Add the contact details first (previous step)." };
   const parsed = locationStep.safeParse(formToObject(fd));
   if (!parsed.success) return fieldErrors(parsed.error);
-  Object.assign(p, parsed.data, { pin_set: true });
+  const { lat, lng, address_hint, show_exact_location } = parsed.data;
+  // Order matters: the privacy trigger recomputes the public point from the stored exact one.
+  const a = await supabase.from("property_private").update({ exact_location: point(lat, lng), pin_set: true }).eq("property_id", id);
+  if (a.error) return { message: a.error.message };
+  const b = await supabase.from("properties").update({ address_hint: address_hint ?? null, show_exact_location }).eq("id", id);
+  if (b.error) return { message: b.error.message };
   done();
   nextStep(id, "location");
   return {};
 }
 
 export async function saveFacilities(id: string, _: FormState, fd: FormData): Promise<FormState> {
-  const p = managed(await manager(), id);
+  const { supabase } = await managed(id);
   const parsed = facilitiesStep.safeParse(formToObject(fd, ["facilities"]));
   if (!parsed.success) return fieldErrors(parsed.error);
-  Object.assign(p, parsed.data);
+  const { error } = await supabase.from("properties").update({ facilities: parsed.data.facilities, house_rules: parsed.data.house_rules ?? null }).eq("id", id);
+  if (error) return { message: error.message };
   done();
   nextStep(id, "facilities");
   return {};
 }
 
-/** Add (roomId = null) or edit a room. */
+/** Add (roomId = null) or edit a room. Any room change bumps last_confirmed_at (SQL trigger). */
 export async function saveRoom(id: string, roomId: string | null, _: FormState, fd: FormData): Promise<FormState> {
-  const p = managed(await manager(), id);
+  const { supabase, p } = await managed(id);
   const parsed = roomSchema.safeParse(formToObject(fd));
   if (!parsed.success) return fieldErrors(parsed.error);
-  const data = parsed.data;
-  const status: RoomStatus = data.vacant_beds === 0 ? "occupied" : "available";
+  const data = { ...parsed.data, rent_note: parsed.data.rent_note ?? null };
+  let status: RoomStatus = data.vacant_beds === 0 ? "occupied" : "available";
   if (roomId) {
-    const r = p.rooms.find((x) => x.id === roomId);
-    if (!r) return { message: "Room not found" };
-    Object.assign(r, { rent_note: undefined }, data, { status: r.status === "reserved" && data.vacant_beds > 0 ? "reserved" : status });
+    const old = p.rooms.find((x) => x.id === roomId);
+    if (!old) return { message: "Room not found" };
+    if (old.status === "reserved" && data.vacant_beds > 0) status = "reserved";
+    const { error } = await supabase.from("rooms").update({ ...data, status }).eq("id", roomId);
+    if (error) return { message: error.message };
   } else {
-    p.rooms.push({ id: newId("r"), ...data, status });
+    const { error } = await supabase.from("rooms").insert({ ...data, status, property_id: id });
+    if (error) return { message: error.message };
   }
-  touch(p);
   done();
   return { ok: true, message: roomId ? "Room updated." : "Room added." };
 }
 
 export async function deleteRoom(id: string, roomId: string) {
-  const p = managed(await manager(), id);
-  p.rooms = p.rooms.filter((r) => r.id !== roomId);
-  touch(p);
+  const { supabase } = await managed(id);
+  await supabase.from("rooms").delete().eq("id", roomId).eq("property_id", id);
   done();
 }
 
 const MAX_PHOTOS = 8;
-/** One compressed photo per call (the guide uploads straight to Storage, one file at a time). */
-export async function addPhoto(id: string, dataUrl: string, caption: string): Promise<FormState> {
-  const p = managed(await manager(), id);
-  if (p.photos.length >= MAX_PHOTOS) return { message: `Up to ${MAX_PHOTOS} photos.` };
-  if (!/^data:image\/(jpeg|png|webp);base64,/.test(dataUrl) || dataUrl.length > 1_400_000) return { message: "That image is too large or not a photo." };
-  p.photos.push({ id: newId("ph"), src: dataUrl, caption: caption.trim().slice(0, 60) || "Photo", hue: 200 });
+/**
+ * Called after the browser has uploaded one compressed photo straight to Storage (guide 10.6).
+ * The path must be in the uploader's own folder: {user id}/{property id}/{uuid}.jpg
+ */
+export async function addPhotoRow(id: string, path: string, caption: string): Promise<FormState> {
+  const { supabase, user, p } = await managed(id);
+  if (!new RegExp(`^${user.id}/${id}/[0-9a-f-]{36}\\.(jpg|webp)$`).test(path)) return { message: "Upload path not allowed." };
+  if (p.photos.length >= MAX_PHOTOS) {
+    await supabase.storage.from("property-photos").remove([path]);
+    return { message: `Up to ${MAX_PHOTOS} photos.` };
+  }
+  const { error } = await supabase.from("property_photos").insert({
+    property_id: id, storage_path: path, caption: caption.trim().slice(0, 60) || "Photo",
+    sort_order: p.photos.length,
+  });
+  if (error) return { message: error.message };
   done();
   return { ok: true };
 }
 
+/** Deletes the row (RLS proves the user manages it), then the file. */
 export async function deletePhoto(id: string, photoId: string) {
-  const p = managed(await manager(), id);
-  p.photos = p.photos.filter((x) => x.id !== photoId);
+  const { supabase } = await managed(id);
+  const { data } = await supabase.from("property_photos").delete().eq("id", photoId).eq("property_id", id).select("storage_path").maybeSingle();
+  // Service role: an owner who claimed an admin-made listing doesn't own the admin's Storage folder.
+  if (data) await supabaseAdmin().storage.from("property-photos").remove([data.storage_path]);
   done();
 }
 
 export async function movePhoto(id: string, photoId: string, dir: -1 | 1) {
-  const p = managed(await manager(), id);
-  const i = p.photos.findIndex((x) => x.id === photoId);
+  const { supabase, p } = await managed(id);
+  const order = p.photos.map((x) => x.id);
+  const i = order.indexOf(photoId);
   const j = i + dir;
-  if (i < 0 || j < 0 || j >= p.photos.length) return;
-  [p.photos[i], p.photos[j]] = [p.photos[j], p.photos[i]];
+  if (i < 0 || j < 0 || j >= order.length) return;
+  [order[i], order[j]] = [order[j], order[i]];
+  await Promise.all(order.map((pid, k) => supabase.from("property_photos").update({ sort_order: k }).eq("id", pid)));
   done();
 }
 
 export async function continueFromPhotos(id: string) {
-  managed(await manager(), id);
+  await managed(id);
   nextStep(id, "photos");
 }
 
 export async function submitForReview(id: string): Promise<FormState> {
-  const user = await manager();
-  const p = managed(user, id);
+  const { user, supabase, p } = await managed(id);
   const missing = [
     !p.contact && "contact details and costs",
     !p.pin_set && "the map pin",
@@ -169,90 +223,85 @@ export async function submitForReview(id: string): Promise<FormState> {
     p.photos.length < 3 && "at least 3 photos",
   ].filter(Boolean);
   if (missing.length) return { message: `Please add ${missing.join(", ")}.` };
+  const isAdmin = user.role === "admin";
   // The admin's own listings go live straight away; owners' listings wait for review.
-  p.status = user.role === "admin" ? "approved" : "pending";
-  p.rejection_reason = undefined;
-  touch(p);
+  const patch = isAdmin
+    ? { status: "approved", rejection_reason: null, last_confirmed_at: nowIso() }
+    : { status: "pending", last_confirmed_at: nowIso() };
+  if (p.status !== patch.status) {
+    const { error } = await supabase.from("properties").update(patch).eq("id", id);
+    if (error) return { message: error.message };
+    if (!isAdmin) await notifyAdminNewListing(id, p.title).catch(() => {});
+  }
   done();
-  redirect(user.role === "admin" ? `/admin/listings/${id}` : "/owner?submitted=1");
+  redirect(isAdmin ? `/admin/listings/${id}` : "/owner?submitted=1");
 }
 
 export async function unpublish(id: string) {
-  const p = managed(await manager(), id);
-  if (p.status === "approved" || p.status === "pending") p.status = "draft";
+  const { supabase, p } = await managed(id);
+  if (p.status === "approved" || p.status === "pending") await supabase.from("properties").update({ status: "draft" }).eq("id", id);
   done();
 }
 
-// ---------- dashboard quick updates ----------
+// ---------- dashboard quick updates (guide 10.11) ----------
 export async function changeVacancy(roomId: string, delta: 1 | -1) {
-  const { p, r } = roomOf(await manager(), roomId);
-  r.vacant_beds = Math.min(r.total_beds, Math.max(0, r.vacant_beds + delta));
-  r.status = r.vacant_beds === 0 ? "occupied" : r.status === "occupied" ? "available" : r.status;
-  touch(p);
+  const { supabase, r } = await roomOf(roomId);
+  const vacant = Math.min(r.total_beds, Math.max(0, r.vacant_beds + delta));
+  const status = vacant === 0 ? "occupied" : r.status === "occupied" ? "available" : r.status;
+  await supabase.from("rooms").update({ vacant_beds: vacant, status }).eq("id", roomId);
   done();
 }
 
 export async function setRoomStatus(roomId: string, status: RoomStatus) {
-  const { p, r } = roomOf(await manager(), roomId);
-  r.status = status;
-  if (status === "occupied") r.vacant_beds = 0;
-  if (status !== "occupied" && r.vacant_beds === 0) r.vacant_beds = 1;
-  touch(p);
+  const { supabase, r } = await roomOf(roomId);
+  const vacant = status === "occupied" ? 0 : r.vacant_beds === 0 ? 1 : r.vacant_beds;
+  await supabase.from("rooms").update({ status, vacant_beds: vacant }).eq("id", roomId);
   done();
 }
 
 export async function updateRoomPrice(roomId: string, _: FormState, fd: FormData): Promise<FormState> {
-  const { p, r } = roomOf(await manager(), roomId);
+  const { supabase } = await roomOf(roomId);
   const parsed = z.object({
     rent_min: z.coerce.number().int().min(1000, "Enter a price").max(200_000),
     rent_max: z.coerce.number().int().min(1000, "Enter a price").max(200_000),
     rent_note: z.string().trim().max(120).optional(),
   }).refine((v) => v.rent_max >= v.rent_min, { path: ["rent_max"], message: "Max must be at least min" }).safeParse(formToObject(fd));
   if (!parsed.success) return fieldErrors(parsed.error);
-  Object.assign(r, parsed.data, { rent_note: parsed.data.rent_note || undefined });
-  touch(p);
+  const { error } = await supabase.from("rooms").update({ ...parsed.data, rent_note: parsed.data.rent_note || null }).eq("id", roomId);
+  if (error) return { message: error.message };
   done();
   return { ok: true, message: "Price updated." };
 }
 
 export async function confirmStillAccurate(id: string) {
-  const p = managed(await manager(), id);
-  touch(p);
+  const { supabase } = await managed(id);
+  await supabase.from("properties").update({ last_confirmed_at: nowIso(), reminder_sent_at: null }).eq("id", id);
   done();
 }
 
 export async function setEnquiryStatus(enquiryId: string, status: "new" | "replied" | "closed") {
-  const user = await manager();
-  const e = db().enquiries.find((x) => x.id === enquiryId);
-  if (!e) return;
-  managed(user, e.property_id);
-  e.status = status;
+  const { supabase } = await manager();
+  await supabase.from("enquiries").update({ status }).eq("id", enquiryId); // RLS: can_manage(property)
   done();
 }
 
 // ---------- reviews (SQL: reply_to_review, flag_review) ----------
 export async function replyToReview(reviewId: string, _: FormState, fd: FormData): Promise<FormState> {
-  const user = await manager();
-  const r = db().reviews.find((x) => x.id === reviewId && x.status === "approved");
-  if (!r) return { message: "Review not found." };
-  managed(user, r.property_id);
+  const { supabase } = await manager();
   const reply = String(fd.get("reply") ?? "").trim();
   if (reply.length > 800) return { errors: { reply: ["Keep it under 800 characters"] } };
-  r.owner_reply = reply || undefined;
-  r.owner_replied_at = reply ? nowIso() : undefined;
+  const { error } = await supabase.rpc("reply_to_review", { p_review: reviewId, p_reply: reply });
+  if (error) return { message: error.message === "Not allowed" ? "Review not found." : error.message };
   done();
   return { ok: true, message: reply ? "Reply posted." : "Reply removed." };
 }
 
 export async function flagReview(reviewId: string, _: FormState, fd: FormData): Promise<FormState> {
-  const user = await manager();
-  const r = db().reviews.find((x) => x.id === reviewId);
-  if (!r) return { message: "Review not found." };
-  managed(user, r.property_id);
+  const { supabase } = await manager();
   const reason = String(fd.get("reason") ?? "").trim();
   if (reason.length < 10) return { errors: { reason: ["Tell the admin what's wrong (10+ characters)"] } };
-  r.flagged_at = nowIso();
-  r.flag_reason = reason.slice(0, 500);
+  const { error } = await supabase.rpc("flag_review", { p_review: reviewId, p_reason: reason });
+  if (error) return { message: error.message === "Not allowed" ? "Review not found." : error.message };
   done();
   return { ok: true, message: "Sent to the admin. The review stays visible until they decide." };
 }
@@ -262,11 +311,10 @@ export async function claimProperty(_: FormState, fd: FormData): Promise<FormSta
   const user = await currentUser();
   if (!user) redirect("/login?next=/owner/claim");
   const code = String(fd.get("code") ?? "").trim().toUpperCase();
-  const p = db().properties.find((x) => x.claim_code && x.claim_code === code);
-  if (!p) return { errors: { code: ["That code doesn't match any listing"] } };
-  const profile = db().profiles.find((x) => x.id === user.id)!;
-  if (profile.role === "student") profile.role = "owner";
-  Object.assign(p, { owner_id: user.id, managed_by_admin: false, claim_code: undefined });
+  if (!code) return { errors: { code: ["Enter the code from our team"] } };
+  const supabase = await supabaseServer();
+  const { error } = await supabase.rpc("claim_property", { p_code: code });
+  if (error) return { errors: { code: [error.message === "Invalid code" ? "That code doesn't match any listing" : error.message] } };
   done();
   redirect("/owner?claimed=1");
 }

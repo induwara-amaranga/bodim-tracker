@@ -1,8 +1,7 @@
 import Link from "next/link";
 import { currentUser } from "@/lib/session";
-import { signInAs, signOut } from "@/lib/actions/session";
+import { signOut } from "@/lib/actions/session";
 import { SITE_NAME } from "@/lib/constants";
-import { cn } from "@/lib/format";
 import type { Role } from "@/lib/types";
 import { Icon } from "./icons";
 import { ButtonLink } from "./ui";
@@ -63,36 +62,6 @@ export async function SiteHeader() {
   );
 }
 
-/** Switch between the sample accounts. Removed once Supabase Auth is wired up. */
-async function DemoBar() {
-  const user = await currentUser();
-  const roles: { role: Role; label: string }[] = [
-    { role: "student", label: "Student" },
-    { role: "owner", label: "Owner" },
-    { role: "admin", label: "Admin" },
-  ];
-  return (
-    <div className="border-t border-amber-200 bg-amber-50">
-      <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-2 px-4 py-2 text-xs text-amber-900">
-        <span className="font-semibold">Demo mode:</span>
-        <span>sample data, no real sign-in. View the site as</span>
-        {roles.map(({ role, label }) => (
-          <form key={role} action={signInAs.bind(null, role, undefined)}>
-            <button className={cn("rounded-full px-2.5 py-1 font-medium ring-1 ring-amber-300", user?.role === role ? "bg-amber-900 text-white" : "bg-white hover:bg-amber-100")}>
-              {label}
-            </button>
-          </form>
-        ))}
-        {user && (
-          <form action={signOut}>
-            <button className="rounded-full bg-white px-2.5 py-1 font-medium ring-1 ring-amber-300 hover:bg-amber-100">Signed out</button>
-          </form>
-        )}
-      </div>
-    </div>
-  );
-}
-
 export async function SiteFooter() {
   return (
     <footer className="mt-16">
@@ -114,7 +83,6 @@ export async function SiteFooter() {
           </div>
         </div>
       </div>
-      <DemoBar />
     </footer>
   );
 }

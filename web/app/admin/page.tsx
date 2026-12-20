@@ -1,15 +1,14 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { adminOverview, allProperties, getProfile } from "@/lib/data";
+import { adminOverview, allProperties } from "@/lib/data";
 import { daysSince, timeAgo } from "@/lib/format";
 import { FreshnessBadge, StatusBadge } from "@/components/listing";
 import { Badge, ButtonLink, Card, CardHeader, EmptyState, PageHeader, StatTile } from "@/components/ui";
 
 export const metadata: Metadata = { title: "Admin" };
 
-export default function AdminHome() {
-  const o = adminOverview();
-  const all = allProperties();
+export default async function AdminHome() {
+  const [o, all] = await Promise.all([adminOverview(), allProperties()]);
   return (
     <>
       <PageHeader title="Admin" description="Nothing goes public without your approval." />
@@ -31,7 +30,7 @@ export default function AdminHome() {
               <li key={p.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
                 <div>
                   <p className="font-medium text-slate-900">{p.title}</p>
-                  <p className="text-sm text-slate-500">{p.area} · submitted {timeAgo(p.created_at)} by {p.owner_id ? getProfile(p.owner_id)?.full_name : "admin"}</p>
+                  <p className="text-sm text-slate-500">{p.area} · submitted {timeAgo(p.created_at)} by {p.owner_id ? p.owner_name : "admin"}</p>
                 </div>
                 <ButtonLink href={`/admin/listings/${p.id}`} size="sm">Review</ButtonLink>
               </li>
@@ -61,7 +60,7 @@ export default function AdminHome() {
                     <p className="text-xs text-slate-500">{p.area}</p>
                   </td>
                   <td className="px-3 py-3">
-                    {p.managed_by_admin ? <Badge tone="violet">Admin-managed</Badge> : getProfile(p.owner_id ?? "")?.full_name}
+                    {p.managed_by_admin ? <Badge tone="violet">Admin-managed</Badge> : p.owner_name}
                   </td>
                   <td className="px-3 py-3"><div className="flex flex-wrap gap-1"><StatusBadge status={p.status} />{p.verified_at && <Badge tone="brand" icon="shield">Verified</Badge>}</div></td>
                   <td className="px-3 py-3">{p.status === "approved" ? <FreshnessBadge at={p.last_confirmed_at} /> : <span className="text-slate-400">{daysSince(p.created_at)}d old</span>}</td>

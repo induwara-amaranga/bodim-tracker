@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { capacityOf, contactStats, getProfile, getProperty } from "@/lib/data";
+import { capacityOf, contactStats, getProperty } from "@/lib/data";
 import { removeVerification } from "@/lib/actions/admin";
 import { BILL_LABEL, GENDER_LABEL, ROOM_TYPE_LABEL } from "@/lib/constants";
 import { displayPhone, lkr, priceRange, shortDate, timeAgo } from "@/lib/format";
@@ -14,10 +14,9 @@ import { Badge, ButtonLink, Card, CardHeader, Notice, PageHeader, buttonClass } 
 export const metadata: Metadata = { title: "Review listing" };
 
 export default async function AdminListing({ params }: { params: Promise<{ id: string }> }) {
-  const p = getProperty((await params).id);
+  const p = await getProperty((await params).id);
   if (!p) notFound();
-  const owner = p.owner_id ? getProfile(p.owner_id) : undefined;
-  const stats = contactStats(p.id);
+  const stats = await contactStats(p.id);
 
   return (
     <>
@@ -88,7 +87,7 @@ export default async function AdminListing({ params }: { params: Promise<{ id: s
               </>
             ) : <p className="text-sm text-slate-500">No contact details yet.</p>}
             <dl className="mt-4 space-y-1 border-t border-slate-100 pt-3 text-sm">
-              <div className="flex justify-between"><dt className="text-slate-500">Account</dt><dd>{p.managed_by_admin ? "Admin-managed" : owner?.full_name ?? "–"}</dd></div>
+              <div className="flex justify-between"><dt className="text-slate-500">Account</dt><dd>{p.managed_by_admin ? "Admin-managed" : p.owner_name ?? "–"}</dd></div>
               {p.claim_code && <div className="flex justify-between"><dt className="text-slate-500">Claim code</dt><dd className="font-mono font-semibold">{p.claim_code}</dd></div>}
               <div className="flex justify-between"><dt className="text-slate-500">Created</dt><dd>{timeAgo(p.created_at)}</dd></div>
               <div className="flex justify-between"><dt className="text-slate-500">Contact taps (30d)</dt><dd>{stats.whatsapp + stats.call}</dd></div>

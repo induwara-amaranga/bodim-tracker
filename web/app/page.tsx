@@ -5,9 +5,8 @@ import { Icon, type IconName } from "@/components/icons";
 import { ListingCard } from "@/components/listing";
 import { ButtonLink, Card, Select } from "@/components/ui";
 
-export default function HomePage() {
-  const stats = siteStats();
-  const featured = featuredListings(3);
+export default async function HomePage() {
+  const [stats, featured] = await Promise.all([siteStats(), featuredListings(3)]);
   return (
     <>
       <section className="bg-gradient-to-b from-brand-50 to-slate-50">

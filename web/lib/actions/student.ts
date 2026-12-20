@@ -1,34 +1,40 @@
 "use server";
 import { revalidatePath } from "next/cache";
 import { currentUser } from "../session";
-import { db, newId, nowIso, refreshRating } from "../store";
+import { supabaseServer } from "../supabase/server";
+import { notifyAdminNewReview, notifyNewEnquiry } from "../email";
 import { enquirySchema, fieldErrors, formToObject, reportSchema, reviewSchema, type FormState } from "../schemas";
 import type { ContactKind } from "../types";
 
-const approved = (id: string) => db().properties.find((p) => p.id === id && p.status === "approved");
+const hoursAgo = (h: number) => new Date(Date.now() - h * 3_600_000).toISOString();
 
-/** Reveal contact details and log the tap (SQL: get_contact). */
+/** Reveal contact details and log the tap (SQL: get_contact). Returns null if the listing isn't live. */
 export async function revealContact(propertyId: string, kind: ContactKind) {
-  const p = approved(propertyId);
-  if (!p?.contact) return null;
-  const user = await currentUser();
-  db().contacts.push({ id: newId("c"), property_id: p.id, kind, user_id: user?.id, created_at: nowIso() });
-  return { name: p.contact.name, phone: p.contact.phone, whatsapp: p.contact.whatsapp ?? p.contact.phone };
+  if (kind !== "whatsapp" && kind !== "call") return null;
+  const supabase = await supabaseServer();
+  const { data } = await supabase.rpc("get_contact", { p_property: propertyId, p_kind: kind });
+  const c = (data as { contact_name: string; phone: string; whatsapp: string }[] | null)?.[0];
+  return c ? { name: c.contact_name, phone: c.phone, whatsapp: c.whatsapp } : null;
 }
 
 export async function sendEnquiry(propertyId: string, _: FormState, fd: FormData): Promise<FormState> {
   const user = await currentUser();
   if (!user) return { message: "Sign in to send an enquiry." };
-  if (!approved(propertyId)) return { message: "This listing is no longer available." };
   const parsed = enquirySchema.safeParse(formToObject(fd));
   if (!parsed.success) return fieldErrors(parsed.error);
-  const hourAgo = Date.now() - 3_600_000;
-  if (db().enquiries.filter((e) => e.student_id === user.id && new Date(e.created_at).getTime() > hourAgo).length >= 5)
-    return { message: "You've sent 5 enquiries in the last hour. Please try again later." };
-  db().enquiries.push({
-    id: newId("e"), property_id: propertyId, student_id: user.id, student_name: user.full_name,
-    student_phone: parsed.data.student_phone, message: parsed.data.message, status: "new", created_at: nowIso(),
+  const supabase = await supabaseServer();
+
+  const { count } = await supabase.from("enquiries").select("id", { count: "exact", head: true })
+    .eq("student_id", user.id).gte("created_at", hoursAgo(1));
+  if ((count ?? 0) >= 5) return { message: "You've sent 5 enquiries in the last hour. Please try again later." };
+
+  const { error } = await supabase.from("enquiries").insert({
+    property_id: propertyId, student_id: user.id, student_name: user.full_name.slice(0, 80),
+    student_phone: parsed.data.student_phone ?? null, message: parsed.data.message,
   });
+  // RLS rejects enquiries on listings that aren't approved.
+  if (error) return { message: error.code === "42501" ? "This listing is no longer available." : error.message };
+  await notifyNewEnquiry(propertyId, parsed.data.message, parsed.data.student_phone).catch(() => {});
   revalidatePath("/", "layout");
   return { ok: true, message: "Enquiry sent. The owner will be emailed and will reply to you directly." };
 }
@@ -37,7 +43,11 @@ export async function reportListing(propertyId: string, _: FormState, fd: FormDa
   const parsed = reportSchema.safeParse(formToObject(fd));
   if (!parsed.success) return fieldErrors(parsed.error);
   const user = await currentUser();
-  db().reports.push({ id: newId("rep"), property_id: propertyId, reporter_id: user?.id, ...parsed.data, created_at: nowIso() });
+  const supabase = await supabaseServer();
+  const { error } = await supabase.from("listing_reports").insert({
+    property_id: propertyId, reporter_id: user?.id ?? null, reason: parsed.data.reason, details: parsed.data.details ?? null,
+  });
+  if (error) return { message: error.message };
   revalidatePath("/admin", "layout");
   return { ok: true, message: "Thanks, the admin will check this listing." };
 }
@@ -52,38 +62,35 @@ export async function submitReview(propertyId: string, _: FormState, fd: FormDat
   const user = await currentUser();
   if (!user) return { message: "Sign in as a student to review." };
   if (user.role !== "student") return { message: "Only student accounts can review boardings." };
-  const p = approved(propertyId);
-  if (!p) return { message: "This listing is no longer available." };
-  if (p.owner_id === user.id) return { message: "You can't review your own boarding." };
   const parsed = reviewSchema.safeParse(formToObject(fd));
   if (!parsed.success) return fieldErrors(parsed.error);
+  const supabase = await supabaseServer();
 
-  const dayAgo = Date.now() - 86_400_000;
-  const recent = db().reviews.filter((r) => r.student_id === user.id && r.property_id !== propertyId && new Date(r.created_at).getTime() > dayAgo);
-  if (recent.length >= 3) return { message: "You can post up to 3 reviews a day." };
+  const { count } = await supabase.from("reviews").select("id", { count: "exact", head: true })
+    .eq("student_id", user.id).neq("property_id", propertyId).gte("updated_at", hoursAgo(24));
+  if ((count ?? 0) >= 3) return { message: "You can post up to 3 reviews a day." };
 
   const { anonymous, ...fields } = parsed.data;
-  const display_name = anonymous ? "Peradeniya student" : shortName(user.full_name);
-  const existing = db().reviews.find((r) => r.property_id === propertyId && r.student_id === user.id);
-  if (existing) {
-    Object.assign(existing, {
-      cleanliness: undefined, value_for_money: undefined, landlord: undefined, safety: undefined,
-      ...fields, display_name, status: "pending", rejection_reason: undefined, created_at: nowIso(),
-    });
-  } else {
-    db().reviews.push({ id: newId("rv"), property_id: propertyId, student_id: user.id, display_name, ...fields, status: "pending", created_at: nowIso() });
+  const { error } = await supabase.from("reviews").upsert(
+    {
+      cleanliness: null, value_for_money: null, landlord: null, safety: null, // cleared sub-ratings
+      ...fields,
+      property_id: propertyId,
+      student_id: user.id,
+      display_name: anonymous ? "Peradeniya student" : shortName(user.full_name),
+    },
+    { onConflict: "property_id,student_id" },
+  );
+  if (error) {
+    return { message: error.code === "42501" ? "You can't review this boarding (only students, only live listings, never your own)." : error.message };
   }
-  refreshRating(propertyId);
+  await notifyAdminNewReview(propertyId).catch(() => {});
   revalidatePath("/", "layout");
   return { ok: true, message: "Thanks! Your review will appear after a quick check (usually within a day)." };
 }
 
 export async function deleteReview(reviewId: string) {
-  const user = await currentUser();
-  const d = db();
-  const i = d.reviews.findIndex((r) => r.id === reviewId && (r.student_id === user?.id || user?.role === "admin"));
-  if (i < 0) return;
-  const [r] = d.reviews.splice(i, 1);
-  refreshRating(r.property_id);
+  const supabase = await supabaseServer();
+  await supabase.from("reviews").delete().eq("id", reviewId); // RLS: own review, or admin
   revalidatePath("/", "layout");
 }

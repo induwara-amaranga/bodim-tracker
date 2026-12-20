@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { getProperty, openReports } from "@/lib/data";
+import { openReports } from "@/lib/data";
 import { resolveReport } from "@/lib/actions/admin";
 import { REPORT_REASON_LABEL } from "@/lib/constants";
 import { timeAgo } from "@/lib/format";
@@ -8,8 +8,8 @@ import { Badge, Card, EmptyState, PageHeader, buttonClass } from "@/components/u
 
 export const metadata: Metadata = { title: "Reports" };
 
-export default function ReportsPage() {
-  const list = openReports();
+export default async function ReportsPage() {
+  const list = await openReports();
   return (
     <>
       <PageHeader title="Listing reports" description="Check each report with the owner. Suspend the listing from its admin page if needed." />
@@ -23,7 +23,7 @@ export default function ReportsPage() {
                 <div>
                   <div className="flex flex-wrap items-center gap-2 text-sm">
                     <Badge tone="red">{REPORT_REASON_LABEL[r.reason]}</Badge>
-                    <Link href={`/admin/listings/${r.property_id}`} className="font-medium text-slate-900 hover:text-brand-700">{getProperty(r.property_id)?.title}</Link>
+                    <Link href={`/admin/listings/${r.property_id}`} className="font-medium text-slate-900 hover:text-brand-700">{r.property_title}</Link>
                     <span className="text-slate-500">· {timeAgo(r.created_at)}</span>
                   </div>
                   {r.details && <p className="mt-1 text-sm text-slate-700">{r.details}</p>}

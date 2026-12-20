@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { enquiriesFor, getProperty, ownerProperties } from "@/lib/data";
+import { enquiriesFor, ownerProperties } from "@/lib/data";
 import { requireRole } from "@/lib/session";
 import { setEnquiryStatus } from "@/lib/actions/owner";
 import { displayPhone, timeAgo } from "@/lib/format";
@@ -11,7 +11,7 @@ export const metadata: Metadata = { title: "Enquiries" };
 
 export default async function OwnerEnquiries() {
   const user = await requireRole(["owner", "admin"], "/owner/enquiries");
-  const list = enquiriesFor(ownerProperties(user.id).map((p) => p.id));
+  const list = await enquiriesFor((await ownerProperties(user.id)).map((p) => p.id));
   return (
     <>
       <PageHeader title="Enquiries" description="Messages from students. Reply on WhatsApp or by phone, then mark them as replied." back={{ href: "/owner", label: "My boardings" }} />
@@ -21,13 +21,12 @@ export default async function OwnerEnquiries() {
         ) : (
           <ul className="divide-y divide-slate-100">
             {list.map((e) => {
-              const p = getProperty(e.property_id);
               return (
                 <li key={e.id} className="p-5">
                   <div className="flex flex-wrap items-center gap-2 text-sm">
                     <span className="font-medium text-slate-900">{e.student_name}</span>
                     <span className="text-slate-400">about</span>
-                    <Link href={`/listing/${e.property_id}`} className="text-brand-700 hover:underline">{p?.title}</Link>
+                    <Link href={`/listing/${e.property_id}`} className="text-brand-700 hover:underline">{e.property_title}</Link>
                     <span className="text-slate-400">· {timeAgo(e.created_at)}</span>
                     <Badge tone={e.status === "new" ? "amber" : e.status === "replied" ? "green" : "slate"}>{e.status}</Badge>
                   </div>

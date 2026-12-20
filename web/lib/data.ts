@@ -1,175 +1,259 @@
 import "server-only";
-// Read queries. Each function matches a Supabase query or RPC from the guide,
-// so the pages stay the same when the sample store is replaced.
-import { CAMPUS } from "./constants";
-import { daysSince, haversine, publicPoint } from "./format";
+// Read queries. They use the user-scoped Supabase client, so RLS decides what each viewer sees
+// (guide section 5): the public gets approved listings only, owners also get their own.
+import { cache } from "react";
 import { nearPoint, type SearchQuery } from "./search-params";
-import { db } from "./store";
+import { supabaseServer } from "./supabase/server";
+import { PROPERTY_SELECT, PUBLIC_PROPERTY_SELECT, photoUrl, toEnquiry, toProfile, toProperty, toReport, toReview } from "./rows";
+import { daysSince } from "./format";
 import type { Profile, Property, Review, SearchRow } from "./types";
 
 const PAGE = 12;
-const visible = (p: Property) => p.status === "approved" && daysSince(p.last_confirmed_at) <= 30;
+const MAX_ROWS = 50; // search_listings caps p_limit at 50
+const DAY = 86_400_000;
+const isoAgo = (days: number) => new Date(Date.now() - days * DAY).toISOString();
 export const capacityOf = (p: Property) => p.rooms.reduce((a, r) => a + r.total_beds, 0);
 
-/** Same logic as the search_listings RPC (guide 6.4). Room filters must hold for one room. */
-export function searchAll(q: SearchQuery): SearchRow[] {
-  const ref = nearPoint(q) ?? CAMPUS;
-  const rows: SearchRow[] = [];
-  for (const p of db().properties) {
-    if (!visible(p)) continue;
-    if (q.gender && p.gender_policy !== q.gender) continue;
-    if (q.areas.length && !q.areas.includes(p.area)) continue;
-    if (!q.f.every((f) => p.facilities.includes(f))) continue;
-    if (q.rating && (p.rating_avg ?? 0) < q.rating) continue;
-    const capacity = capacityOf(p);
-    if (q.people_min != null && capacity < q.people_min) continue;
-    if (q.people_max != null && capacity > q.people_max) continue;
-    const [lat, lng] = publicPoint(p.lat, p.lng, p.show_exact_location);
-    const distance = haversine([lat, lng], ref);
-    if (q.dist && distance > q.dist) continue;
-
-    const rooms = p.rooms.filter(
-      (r) =>
-        r.status === "available" &&
-        r.vacant_beds >= Math.max(q.beds, 1) &&
-        (q.max_rent == null || r.rent_min <= q.max_rent) && // price ranges overlap
-        (q.min_rent == null || r.rent_max >= q.min_rent) &&
-        (!q.room_type || r.room_type === q.room_type) &&
-        (!q.room_beds || r.total_beds <= q.room_beds) &&
-        (!q.size_min || r.floor_area_sqft >= q.size_min) &&
-        (!q.by || r.available_from <= q.by),
-    );
-    if (!rooms.length) continue;
-
-    rows.push({
-      id: p.id, title: p.title, area: p.area, gender_policy: p.gender_policy, facilities: p.facilities,
-      min_rent: Math.min(...rooms.map((r) => r.rent_min)),
-      max_rent: Math.max(...rooms.map((r) => r.rent_max)),
-      vacant_beds: rooms.reduce((a, r) => a + r.vacant_beds, 0),
-      room_types: [...new Set(rooms.map((r) => r.room_type))],
-      min_area_sqft: Math.min(...rooms.map((r) => r.floor_area_sqft)),
-      max_area_sqft: Math.max(...rooms.map((r) => r.floor_area_sqft)),
-      capacity, distance_m: Math.round(distance), lat, lng,
-      rating_avg: p.rating_avg, rating_count: p.rating_count,
-      last_confirmed_at: p.last_confirmed_at, verified: !!p.verified_at, cover: p.photos[0] ?? null,
-    });
-  }
-  const by = {
-    distance: (a: SearchRow, b: SearchRow) => a.distance_m - b.distance_m,
-    price: (a: SearchRow, b: SearchRow) => a.min_rent - b.min_rent || a.distance_m - b.distance_m,
-    rating: (a: SearchRow, b: SearchRow) =>
-      (b.rating_avg ?? -1) - (a.rating_avg ?? -1) || b.rating_count - a.rating_count || a.distance_m - b.distance_m,
-    fresh: (a: SearchRow, b: SearchRow) => b.last_confirmed_at.localeCompare(a.last_confirmed_at),
-  }[q.sort];
-  return rows.sort(by);
+function check<T>(res: { data: T; error: { message: string } | null }): T {
+  if (res.error) throw new Error(res.error.message);
+  return res.data;
 }
 
-export function searchListings(q: SearchQuery) {
-  const all = searchAll(q);
-  return { rows: all.slice(0, PAGE * q.page), total: all.length };
+/** The university every listing belongs to (seeded row 'peradeniya', or UNIVERSITY_ID). */
+export const universityId = cache(async (): Promise<string> => {
+  if (process.env.UNIVERSITY_ID) return process.env.UNIVERSITY_ID;
+  const supabase = await supabaseServer();
+  const { data } = await supabase.from("universities").select("id").eq("slug", "peradeniya").maybeSingle();
+  if (!data) throw new Error("No university row. Run supabase/seed.sql in the Supabase SQL Editor.");
+  return data.id;
+});
+
+// ---------- Search (RPC search_listings, guide 6.4) ----------
+async function runSearch(q: SearchQuery, limit: number) {
+  const supabase = await supabaseServer();
+  const near = nearPoint(q);
+  const { data, error } = await supabase.rpc("search_listings", {
+    p_university: await universityId(),
+    p_min_rent: q.min_rent ?? null,
+    p_max_rent: q.max_rent ?? null,
+    p_gender: q.gender ?? null,
+    p_room_type: q.room_type ?? null,
+    p_min_vacant: q.beds,
+    p_max_room_beds: q.room_beds ?? null,
+    p_min_area_sqft: q.size_min ?? null,
+    p_min_people: q.people_min ?? null,
+    p_max_people: q.people_max ?? null,
+    p_areas: q.areas.length ? q.areas : null,
+    p_near_lat: near?.[0] ?? null,
+    p_near_lng: near?.[1] ?? null,
+    p_max_distance_m: q.dist ?? null,
+    p_facilities: q.f,
+    p_available_by: q.by ?? null,
+    p_min_rating: q.rating ?? null,
+    p_sort: q.sort,
+    p_limit: limit,
+    p_offset: 0,
+  });
+  if (error) throw new Error(error.message);
+  const rows = (data ?? []) as Record<string, unknown>[];
+  return {
+    total: rows.length ? Number(rows[0].total_count) : 0,
+    rows: rows.map((r): SearchRow => ({
+      id: r.id as string,
+      title: r.title as string,
+      area: r.area as SearchRow["area"],
+      gender_policy: r.gender_policy as SearchRow["gender_policy"],
+      facilities: (r.facilities ?? []) as SearchRow["facilities"],
+      min_rent: Number(r.min_rent),
+      max_rent: Number(r.max_rent),
+      vacant_beds: Number(r.vacant_beds),
+      room_types: (r.room_types ?? []) as SearchRow["room_types"],
+      min_area_sqft: Number(r.min_area_sqft),
+      max_area_sqft: Number(r.max_area_sqft),
+      capacity: Number(r.capacity),
+      distance_m: Number(r.distance_m),
+      lat: Number(r.lat),
+      lng: Number(r.lng),
+      rating_avg: r.rating_avg == null ? null : Number(r.rating_avg),
+      rating_count: Number(r.rating_count ?? 0),
+      last_confirmed_at: r.last_confirmed_at as string,
+      verified: !!r.verified,
+      cover: r.cover_path ? { id: r.cover_path as string, caption: "Cover photo", src: photoUrl(r.cover_path as string), hue: 210 } : null,
+    })),
+  };
 }
+
+/** Every match (up to 50), for the map view. */
+export const searchAll = async (q: SearchQuery) => (await runSearch(q, MAX_ROWS)).rows;
+
+/** List view: 12 per "page", where page N shows the first N×12. */
+export const searchListings = (q: SearchQuery) => runSearch(q, Math.min(PAGE * q.page, MAX_ROWS));
 
 /** When nothing matches: which single filter, removed, brings back the most results? */
-export function loosenSuggestion(q: SearchQuery, candidates: { label: string; remove: Partial<SearchQuery> }[]) {
-  let best: { label: string; remove: Partial<SearchQuery>; count: number } | null = null;
-  for (const c of candidates) {
-    const count = searchAll({ ...q, ...c.remove }).length;
-    if (count > 0 && (!best || count > best.count)) best = { ...c, count };
-  }
-  return best;
+export async function loosenSuggestion(q: SearchQuery, candidates: { label: string; remove: Partial<SearchQuery> }[]) {
+  const counts = await Promise.all(candidates.map(async (c) => ({ ...c, count: (await runSearch({ ...q, ...c.remove }, 1)).total })));
+  return counts.filter((c) => c.count > 0).sort((a, b) => b.count - a.count)[0] ?? null;
 }
 
-export const getProfile = (id: string): Profile | undefined => db().profiles.find((p) => p.id === id);
-export const getProperty = (id: string) => db().properties.find((p) => p.id === id);
-
-/** Public view: approved listings for everyone; the owner and admin also see their own drafts. */
-export function getListingForViewer(id: string, viewer?: Profile) {
-  const p = getProperty(id);
-  if (!p) return null;
-  if (p.status === "approved") return p;
-  if (viewer && (viewer.role === "admin" || p.owner_id === viewer.id)) return p;
-  return null;
+// ---------- Single records ----------
+export async function getProfile(id: string): Promise<Profile | undefined> {
+  const supabase = await supabaseServer();
+  const { data } = await supabase.from("profiles").select("*").eq("id", id).maybeSingle();
+  return data ? toProfile(data) : undefined;
 }
 
-export const approvedReviews = (propertyId: string): Review[] =>
-  db().reviews.filter((r) => r.property_id === propertyId && r.status === "approved").sort((a, b) => b.created_at.localeCompare(a.created_at));
+/** A listing as the current viewer may see it (RLS): public sees approved, owner/admin see their own incl. private details. */
+export const getProperty = cache(async (id: string): Promise<Property | undefined> => {
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return undefined;
+  const supabase = await supabaseServer();
+  const { data: { user } } = await supabase.auth.getUser();
+  const { data, error } = await supabase
+    .from("properties")
+    .select(user ? PROPERTY_SELECT : PUBLIC_PROPERTY_SELECT)
+    .eq("id", id)
+    .maybeSingle();
+  if (error) throw new Error(error.message);
+  return data ? toProperty(data) : undefined;
+});
 
-export const myReview = (propertyId: string, studentId: string) =>
-  db().reviews.find((r) => r.property_id === propertyId && r.student_id === studentId);
+/** Public view: approved listings for everyone; the owner and admin also see their own drafts (RLS does the check). */
+export async function getListingForViewer(id: string) {
+  return (await getProperty(id)) ?? null;
+}
 
-export const featuredListings = (n = 3) => searchAll({ ...emptyQuery(), sort: "fresh" }).slice(0, n);
+export async function approvedReviews(propertyId: string): Promise<Review[]> {
+  const supabase = await supabaseServer();
+  const rows = check(await supabase.from("reviews").select("*").eq("property_id", propertyId).eq("status", "approved").order("created_at", { ascending: false }));
+  return (rows ?? []).map(toReview);
+}
 
-export function siteStats() {
-  const live = db().properties.filter(visible);
+export async function myReview(propertyId: string, studentId: string) {
+  const supabase = await supabaseServer();
+  const { data } = await supabase.from("reviews").select("*").eq("property_id", propertyId).eq("student_id", studentId).maybeSingle();
+  return data ? toReview(data) : undefined;
+}
+
+export async function featuredListings(n = 3) {
+  return (await runSearch({ beds: 1, areas: [], f: [], sort: "fresh", page: 1, view: "list" }, n)).rows;
+}
+
+export async function siteStats() {
+  const supabase = await supabaseServer();
+  const [live, reviews] = await Promise.all([
+    supabase.from("properties").select("id, rooms(vacant_beds, status)").eq("status", "approved").gt("last_confirmed_at", isoAgo(30)),
+    supabase.from("reviews").select("id", { count: "exact", head: true }).eq("status", "approved"),
+  ]);
+  const props = (live.data ?? []) as { rooms: { vacant_beds: number; status: string }[] }[];
   return {
-    listings: live.length,
-    freeBeds: live.reduce((a, p) => a + p.rooms.reduce((b, r) => b + (r.status === "available" ? r.vacant_beds : 0), 0), 0),
-    reviews: db().reviews.filter((r) => r.status === "approved").length,
+    listings: props.length,
+    freeBeds: props.reduce((a, p) => a + p.rooms.reduce((b, r) => b + (r.status === "available" ? r.vacant_beds : 0), 0), 0),
+    reviews: reviews.count ?? 0,
   };
 }
 
 // ---------- Owner ----------
-export const ownerProperties = (ownerId: string) =>
-  db().properties.filter((p) => p.owner_id === ownerId).sort((a, b) => b.created_at.localeCompare(a.created_at));
+export async function ownerProperties(ownerId: string): Promise<Property[]> {
+  const supabase = await supabaseServer();
+  const rows = check(await supabase.from("properties").select(PROPERTY_SELECT).eq("owner_id", ownerId).order("created_at", { ascending: false }));
+  return (rows ?? []).map(toProperty);
+}
 
-export function contactStats(propertyId: string, days = 30) {
-  const since = Date.now() - days * 86_400_000;
-  const evts = db().contacts.filter((c) => c.property_id === propertyId && new Date(c.created_at).getTime() >= since);
+export async function contactStats(propertyId: string, days = 30) {
+  const supabase = await supabaseServer();
+  const { data } = await supabase.from("contact_events").select("kind").eq("property_id", propertyId).gte("created_at", isoAgo(days));
+  const evts = data ?? [];
   return { whatsapp: evts.filter((e) => e.kind === "whatsapp").length, call: evts.filter((e) => e.kind === "call").length };
 }
 
-export const enquiriesFor = (propertyIds: string[]) =>
-  db().enquiries.filter((e) => propertyIds.includes(e.property_id)).sort((a, b) => b.created_at.localeCompare(a.created_at));
-
-export const enquiriesBy = (studentId: string) =>
-  db().enquiries.filter((e) => e.student_id === studentId).sort((a, b) => b.created_at.localeCompare(a.created_at));
-
-export const reviewsFor = (propertyIds: string[]) =>
-  db().reviews.filter((r) => propertyIds.includes(r.property_id) && r.status === "approved").sort((a, b) => b.created_at.localeCompare(a.created_at));
-
-export const reviewsBy = (studentId: string) =>
-  db().reviews.filter((r) => r.student_id === studentId).sort((a, b) => b.created_at.localeCompare(a.created_at));
-
-// ---------- Admin ----------
-export function adminOverview() {
-  const d = db();
-  const approved = d.properties.filter((p) => p.status === "approved");
-  return {
-    pending: d.properties.filter((p) => p.status === "pending"),
-    approved: approved.length,
-    stale: approved.filter((p) => daysSince(p.last_confirmed_at) > 14).length,
-    openReports: d.reports.filter((r) => !r.resolved_at).length,
-    pendingReviews: d.reviews.filter((r) => r.status === "pending" || r.flagged_at).length,
-    contacts30: d.contacts.filter((c) => daysSince(c.created_at) <= 30).length,
-  };
+export async function enquiriesFor(propertyIds: string[]) {
+  if (!propertyIds.length) return [];
+  const supabase = await supabaseServer();
+  const rows = check(await supabase.from("enquiries").select("*, properties(title)").in("property_id", propertyIds).order("created_at", { ascending: false }));
+  return (rows ?? []).map(toEnquiry);
 }
 
-export const allProperties = () => [...db().properties].sort((a, b) => b.created_at.localeCompare(a.created_at));
+export async function enquiriesBy(studentId: string) {
+  const supabase = await supabaseServer();
+  const rows = check(await supabase.from("enquiries").select("*, properties(title)").eq("student_id", studentId).order("created_at", { ascending: false }));
+  return (rows ?? []).map(toEnquiry);
+}
+
+export async function reviewsFor(propertyIds: string[]) {
+  if (!propertyIds.length) return [];
+  const supabase = await supabaseServer();
+  const rows = check(await supabase.from("reviews").select("*, properties(title)").in("property_id", propertyIds).eq("status", "approved").order("created_at", { ascending: false }));
+  return (rows ?? []).map(toReview);
+}
+
+export async function reviewsBy(studentId: string) {
+  const supabase = await supabaseServer();
+  const rows = check(await supabase.from("reviews").select("*, properties(title)").eq("student_id", studentId).order("created_at", { ascending: false }));
+  return (rows ?? []).map(toReview);
+}
+
+// ---------- Admin (RLS: is_admin() sees everything) ----------
+export async function adminOverview() {
+  const supabase = await supabaseServer();
+  const count = (q: PromiseLike<{ count: number | null }>) => Promise.resolve(q).then((r) => r.count ?? 0);
+  const [pending, approved, stale, openReports, pendingReviews, contacts30] = await Promise.all([
+    supabase.from("properties").select(PROPERTY_SELECT).eq("status", "pending").order("created_at"),
+    count(supabase.from("properties").select("id", { count: "exact", head: true }).eq("status", "approved")),
+    count(supabase.from("properties").select("id", { count: "exact", head: true }).eq("status", "approved").lt("last_confirmed_at", isoAgo(14))),
+    count(supabase.from("listing_reports").select("id", { count: "exact", head: true }).is("resolved_at", null)),
+    count(supabase.from("reviews").select("id", { count: "exact", head: true }).or("status.eq.pending,flagged_at.not.is.null")),
+    count(supabase.from("contact_events").select("id", { count: "exact", head: true }).gte("created_at", isoAgo(30))),
+  ]);
+  return { pending: (pending.data ?? []).map(toProperty), approved, stale, openReports, pendingReviews, contacts30 };
+}
+
+export async function allProperties() {
+  const supabase = await supabaseServer();
+  const rows = check(await supabase.from("properties").select(PROPERTY_SELECT).order("created_at", { ascending: false }));
+  return (rows ?? []).map(toProperty);
+}
 
 /** Admin-managed listings to confirm by phone, oldest confirmation first. */
-export const staleCallList = () =>
-  db().properties
-    .filter((p) => p.status === "approved" && p.managed_by_admin && daysSince(p.last_confirmed_at) > 7)
-    .sort((a, b) => a.last_confirmed_at.localeCompare(b.last_confirmed_at));
+export async function staleCallList() {
+  const supabase = await supabaseServer();
+  const rows = check(
+    await supabase.from("properties").select(PROPERTY_SELECT)
+      .eq("status", "approved").eq("managed_by_admin", true).lt("last_confirmed_at", isoAgo(7))
+      .order("last_confirmed_at", { ascending: true }),
+  );
+  return (rows ?? []).map(toProperty);
+}
 
-export const reviewQueue = () =>
-  db().reviews.filter((r) => r.status === "pending" || r.flagged_at).sort((a, b) => a.created_at.localeCompare(b.created_at));
+export type ReviewSignals = { accountAgeDays: number | null; contacted: boolean; otherReviews: number; sameDay: number };
 
-/** Signals that help the admin spot fake reviews (guide 10.13). */
-export function reviewSignals(r: Review) {
-  const d = db();
-  const author = getProfile(r.student_id);
+/** Pending and flagged reviews, oldest first, each with the signals that help spot fakes (guide 10.13). */
+export async function reviewQueue(): Promise<(Review & { signals: ReviewSignals })[]> {
+  const supabase = await supabaseServer();
+  const rows = check(await supabase.from("reviews").select("*, properties(title)").or("status.eq.pending,flagged_at.not.is.null").order("created_at"));
+  const queue = (rows ?? []).map(toReview);
+  return Promise.all(queue.map(async (r) => ({ ...r, signals: await reviewSignals(r) })));
+}
+
+export async function reviewSignals(r: Review): Promise<ReviewSignals> {
+  const supabase = await supabaseServer();
+  const day = r.created_at.slice(0, 10);
+  const [author, enq, taps, others, sameDay] = await Promise.all([
+    supabase.from("profiles").select("created_at").eq("id", r.student_id).maybeSingle(),
+    supabase.from("enquiries").select("id", { count: "exact", head: true }).eq("student_id", r.student_id).eq("property_id", r.property_id),
+    supabase.from("contact_events").select("id", { count: "exact", head: true }).eq("user_id", r.student_id).eq("property_id", r.property_id),
+    supabase.from("reviews").select("id", { count: "exact", head: true }).eq("student_id", r.student_id).neq("id", r.id),
+    supabase.from("reviews").select("id", { count: "exact", head: true }).eq("property_id", r.property_id).neq("id", r.id)
+      .gte("created_at", `${day}T00:00:00Z`).lt("created_at", `${day}T23:59:59.999Z`),
+  ]);
   return {
-    accountAgeDays: author ? daysSince(author.created_at) : null,
-    contacted: d.enquiries.some((e) => e.student_id === r.student_id && e.property_id === r.property_id) ||
-      d.contacts.some((c) => c.user_id === r.student_id && c.property_id === r.property_id),
-    otherReviews: d.reviews.filter((x) => x.student_id === r.student_id && x.id !== r.id).length,
-    sameDay: d.reviews.filter((x) => x.property_id === r.property_id && x.id !== r.id && x.created_at.slice(0, 10) === r.created_at.slice(0, 10)).length,
+    accountAgeDays: author.data ? daysSince(author.data.created_at) : null,
+    contacted: (enq.count ?? 0) + (taps.count ?? 0) > 0,
+    otherReviews: others.count ?? 0,
+    sameDay: sameDay.count ?? 0,
   };
 }
 
-export const openReports = () => db().reports.filter((r) => !r.resolved_at).sort((a, b) => b.created_at.localeCompare(a.created_at));
-
-function emptyQuery(): SearchQuery {
-  return { beds: 1, areas: [], f: [], sort: "distance", page: 1, view: "list" };
+export async function openReports() {
+  const supabase = await supabaseServer();
+  const rows = check(await supabase.from("listing_reports").select("*, properties(title)").is("resolved_at", null).order("created_at", { ascending: false }));
+  return (rows ?? []).map(toReport);
 }

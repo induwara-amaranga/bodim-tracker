@@ -15,10 +15,10 @@ export const metadata: Metadata = { title: "My boardings" };
 export default async function OwnerDashboard({ searchParams }: { searchParams: Promise<{ submitted?: string; claimed?: string }> }) {
   const user = await requireRole(["owner", "admin"], "/owner");
   const sp = await searchParams;
-  const props = ownerProperties(user.id);
+  const props = await ownerProperties(user.id);
   const ids = props.map((p) => p.id);
-  const newEnquiries = enquiriesFor(ids).filter((e) => e.status === "new").length;
-  const unanswered = reviewsFor(ids).filter((r) => !r.owner_reply).length;
+  const newEnquiries = (await enquiriesFor(ids)).filter((e) => e.status === "new").length;
+  const unanswered = (await reviewsFor(ids)).filter((r) => !r.owner_reply).length;
 
   return (
     <>
@@ -52,8 +52,8 @@ export default async function OwnerDashboard({ searchParams }: { searchParams: P
   );
 }
 
-function ListingPanel({ p }: { p: Property }) {
-  const stats = contactStats(p.id);
+async function ListingPanel({ p }: { p: Property }) {
+  const stats = await contactStats(p.id);
   const f = freshness(p.last_confirmed_at);
   const free = p.rooms.reduce((a, r) => a + (r.status === "available" ? r.vacant_beds : 0), 0);
   return (

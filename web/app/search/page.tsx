@@ -13,11 +13,11 @@ export const metadata: Metadata = { title: "Find a boarding" };
 
 export default async function SearchPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const q = parseSearch(await searchParams);
-  const { rows, total } = searchListings(q);
+  const { rows, total } = await searchListings(q);
   const chips = activeFilters(q);
   const near = nearPoint(q);
-  const suggestion = total === 0 && chips.length ? loosenSuggestion(q, chips) : null;
-  const mapRows = q.view === "map" ? searchAll(q) : [];
+  const suggestion = total === 0 && chips.length ? await loosenSuggestion(q, chips) : null;
+  const mapRows = q.view === "map" ? await searchAll(q) : [];
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-6">

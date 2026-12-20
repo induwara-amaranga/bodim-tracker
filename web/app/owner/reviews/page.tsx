@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { getProperty, ownerProperties, reviewsFor } from "@/lib/data";
+import { ownerProperties, reviewsFor } from "@/lib/data";
 import { requireRole } from "@/lib/session";
 import { FlagForm, ReplyForm } from "@/components/owner-controls";
 import { ReviewItem } from "@/components/reviews";
@@ -10,7 +10,7 @@ export const metadata: Metadata = { title: "Reviews" };
 
 export default async function OwnerReviews() {
   const user = await requireRole(["owner", "admin"], "/owner/reviews");
-  const list = reviewsFor(ownerProperties(user.id).map((p) => p.id));
+  const list = await reviewsFor((await ownerProperties(user.id)).map((p) => p.id));
   return (
     <>
       <PageHeader
@@ -26,7 +26,7 @@ export default async function OwnerReviews() {
             {list.map((r) => (
               <ReviewItem key={r.id} r={r}>
                 <p className="mt-1 text-xs text-slate-500">
-                  On <Link href={`/listing/${r.property_id}#reviews`} className="text-brand-700 hover:underline">{getProperty(r.property_id)?.title}</Link>
+                  On <Link href={`/listing/${r.property_id}#reviews`} className="text-brand-700 hover:underline">{r.property_title}</Link>
                 </p>
                 <ReplyForm reviewId={r.id} current={r.owner_reply} />
                 <FlagForm reviewId={r.id} flagged={!!r.flagged_at} />

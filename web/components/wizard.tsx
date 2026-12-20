@@ -1,10 +1,11 @@
 "use client";
 import { useRef, useState, useTransition } from "react";
 import {
-  addPhoto, continueFromPhotos, createListing, deletePhoto, deleteRoom, movePhoto, saveContact, saveDetails,
+  addPhotoRow, continueFromPhotos, createListing, deletePhoto, deleteRoom, movePhoto, saveContact, saveDetails,
   saveFacilities, saveLocation, saveRoom,
 } from "@/lib/actions/owner";
-import { compressToDataUrl } from "@/lib/compress";
+import { compressImage } from "@/lib/compress";
+import { supabaseBrowser } from "@/lib/supabase/client";
 import { AREAS, CAMPUS, FACILITIES, FACILITY_KEYS } from "@/lib/constants";
 import { cn, displayPhone, priceRange } from "@/lib/format";
 import type { LatLng, Property, Room } from "@/lib/types";
@@ -321,8 +322,15 @@ export function PhotosStep({ p }: { p: Property }) {
     for (const [i, file] of list.entries()) {
       setBusy(`Uploading ${i + 1} of ${list.length}…`);
       try {
-        const dataUrl = await compressToDataUrl(file);
-        const res = await addPhoto(p.id, dataUrl, file.name.replace(/\.\w+$/, "").replace(/[_-]+/g, " "));
+        // Straight to Storage from the browser (guide 10.6): Server Actions have a 1 MB body limit.
+        const supabase = supabaseBrowser();
+        const { data: { user } } = await supabase.auth.getUser();
+        if (!user) { setError("Your session expired. Please sign in again."); break; }
+        const small = await compressImage(file);
+        const path = `${user.id}/${p.id}/${crypto.randomUUID()}.jpg`;
+        const up = await supabase.storage.from("property-photos").upload(path, small, { contentType: "image/jpeg", cacheControl: "31536000" });
+        if (up.error) { setError(`Couldn't upload ${file.name}: ${up.error.message}`); continue; }
+        const res = await addPhotoRow(p.id, path, file.name.replace(/\.\w+$/, "").replace(/[_-]+/g, " "));
         if (res.message) setError(res.message);
       } catch {
         setError(`Couldn't read ${file.name}. Try a JPEG or PNG photo.`);

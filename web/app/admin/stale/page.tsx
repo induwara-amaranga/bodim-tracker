@@ -9,8 +9,8 @@ import { Card, EmptyState, PageHeader, buttonClass } from "@/components/ui";
 
 export const metadata: Metadata = { title: "Call list" };
 
-export default function StaleCallList() {
-  const list = staleCallList();
+export default async function StaleCallList() {
+  const list = await staleCallList();
   return (
     <>
       <PageHeader

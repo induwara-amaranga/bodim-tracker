@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { getProperty, reviewQueue, reviewSignals } from "@/lib/data";
+import { reviewQueue } from "@/lib/data";
 import { ReviewModerationForm } from "@/components/admin-forms";
 import { Stars } from "@/components/listing";
 import { Badge, Card, EmptyState, PageHeader } from "@/components/ui";
@@ -14,8 +14,8 @@ const RULES = [
   "Signals help you spot fakes. None of them blocks a review on its own.",
 ];
 
-export default function AdminReviews() {
-  const queue = reviewQueue();
+export default async function AdminReviews() {
+  const queue = await reviewQueue();
   return (
     <>
       <PageHeader title="Reviews to check" description="New and edited reviews, plus reviews owners asked you to look at again." />
@@ -25,15 +25,14 @@ export default function AdminReviews() {
       ) : (
         <div className="space-y-4">
           {queue.map((r) => {
-            const s = reviewSignals(r);
-            const p = getProperty(r.property_id);
+            const s = r.signals;
             return (
               <Card key={r.id} className="p-5">
                 <div className="flex flex-wrap items-center gap-2 text-sm">
                   {r.flagged_at ? <Badge tone="red" icon="flag">Flagged by owner</Badge> : <Badge tone="amber">New</Badge>}
                   <Stars value={r.rating} />
                   <span className="font-medium">{r.display_name}</span>
-                  <span className="text-slate-500">on <Link href={`/listing/${r.property_id}`} className="text-brand-700 hover:underline">{p?.title}</Link> · {timeAgo(r.created_at)} · stayed {r.stay_period}</span>
+                  <span className="text-slate-500">on <Link href={`/listing/${r.property_id}`} className="text-brand-700 hover:underline">{r.property_title}</Link> · {timeAgo(r.created_at)} · stayed {r.stay_period}</span>
                 </div>
                 <p className="mt-2 whitespace-pre-line text-slate-800">{r.body}</p>
                 {r.flag_reason && <p className="mt-2 rounded-lg bg-red-50 p-2 text-sm text-red-800"><strong>Owner says:</strong> {r.flag_reason}</p>}

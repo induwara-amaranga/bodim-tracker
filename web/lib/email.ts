@@ -1,0 +1,83 @@
+import "server-only";
+// Plain-text emails through Resend (guide 10.10). Without RESEND_API_KEY they are logged instead,
+// so local development works before the Resend account exists.
+import { Resend } from "resend";
+import { supabaseAdmin } from "./supabase/admin";
+import { makeConfirmToken } from "./token";
+import { SITE_NAME } from "./constants";
+
+const SITE = () => (process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000").replace(/\/$/, "");
+const FROM = () => process.env.EMAIL_FROM ?? `${SITE_NAME} <onboarding@resend.dev>`;
+const ADMIN = () => process.env.ADMIN_EMAIL;
+
+async function send(to: string | undefined, subject: string, text: string) {
+  if (!to) return;
+  if (!process.env.RESEND_API_KEY) {
+    console.info(`[email skipped: no RESEND_API_KEY] to=${to} subject=${subject}\n${text}`);
+    return;
+  }
+  const { error } = await new Resend(process.env.RESEND_API_KEY).emails.send({ from: FROM(), to, subject, text });
+  if (error) console.error("Resend error", error);
+}
+
+/** Where emails about a listing go: its owner, or the admin for admin-managed listings. */
+async function ownerOf(propertyId: string) {
+  const { data } = await supabaseAdmin()
+    .from("properties")
+    .select("title, managed_by_admin, owner:profiles!properties_owner_id_fkey(email, full_name)")
+    .eq("id", propertyId)
+    .single();
+  const owner = (Array.isArray(data?.owner) ? data.owner[0] : data?.owner) as { email?: string; full_name?: string } | null;
+  const to = data?.managed_by_admin || !owner?.email ? ADMIN() : owner.email;
+  return { to, name: owner?.full_name?.split(" ")[0] ?? "there", title: data?.title ?? "your boarding" };
+}
+
+export async function notifyAdminNewListing(propertyId: string, title: string) {
+  await send(ADMIN(), `New listing to review: ${title}`, `Review it here: ${SITE()}/admin/listings/${propertyId}`);
+}
+
+export async function notifyOwnerDecision(propertyId: string, decision: string, reason?: string) {
+  const { to, name, title } = await ownerOf(propertyId);
+  const text =
+    decision === "approve" || decision === "verify"
+      ? `Hi ${name},\n\n"${title}" is now live on ${SITE_NAME}.\n\nKeep your free beds up to date: ${SITE()}/owner`
+      : `Hi ${name},\n\n"${title}" was not published.\nReason: ${reason}\n\nFix it and submit again: ${SITE()}/owner`;
+  await send(to, decision === "approve" || decision === "verify" ? `Your boarding is live: ${title}` : `About your listing: ${title}`, text);
+}
+
+export async function notifyNewEnquiry(propertyId: string, message: string, studentPhone?: string) {
+  const { to, title } = await ownerOf(propertyId);
+  await send(
+    to,
+    `New enquiry for ${title}`,
+    `A student asked:\n\n"${message}"\n\n${studentPhone ? `Phone: ${studentPhone}\n` : ""}Reply and update your vacancies: ${SITE()}/owner/enquiries`,
+  );
+}
+
+export async function notifyAdminNewReview(propertyId: string) {
+  await send(ADMIN(), "New review to moderate", `Check it here: ${SITE()}/admin/reviews (listing ${propertyId})`);
+}
+
+export async function notifyOwnerNewReview(propertyId: string) {
+  const { to, title } = await ownerOf(propertyId);
+  await send(to, `New review on ${title}`, `A student reviewed "${title}". You can post one public reply: ${SITE()}/owner/reviews`);
+}
+
+export async function sendFreshnessReminder(to: string, name: string, title: string, propertyId: string) {
+  await send(
+    to,
+    `Is "${title}" still accurate?`,
+    `Hi ${name},\nIs "${title}" still accurate? Students see when your listing was last updated.\n\n` +
+      `✓ Yes, nothing changed:   ${SITE()}/confirm/${makeConfirmToken(propertyId)}\n` +
+      `✎ Update free beds:       ${SITE()}/owner\n\n` +
+      `Listings not confirmed for 30 days are hidden from search.`,
+  );
+}
+
+export async function sendHiddenNotice(to: string, title: string) {
+  await send(
+    to,
+    `"${title}" is hidden from search`,
+    `"${title}" wasn't confirmed for 30 days, so students can't find it right now.\n\nUpdate your free beds to show it again: ${SITE()}/owner`,
+  );
+}

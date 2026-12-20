@@ -65,7 +65,7 @@ export function StatusBadge({ status }: { status: ListingStatus }) {
 }
 
 // ---------- Photos ----------
-/** Uploaded photo, or a coloured placeholder tile for the sample data. */
+/** Uploaded photo, or a coloured placeholder tile when there is none. */
 export function PhotoTile({ photo, className, label = true }: { photo: Photo | null; className?: string; label?: boolean }) {
   if (photo?.src) {
     // eslint-disable-next-line @next/next/no-img-element -- already compressed in the browser (guide 10.6)

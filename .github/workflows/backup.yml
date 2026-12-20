@@ -1,0 +1,25 @@
+name: Weekly DB backup
+on:
+  schedule:
+    - cron: "0 20 * * 0" # Sunday 20:00 UTC (Monday 01:30 in Sri Lanka)
+  workflow_dispatch:
+
+jobs:
+  dump:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+      # SUPABASE_DB_URL: the Session pooler connection string (IPv4), with the password filled in.
+      - run: |
+          supabase db dump --db-url "$SUPABASE_DB_URL" -f schema.sql
+          supabase db dump --db-url "$SUPABASE_DB_URL" -f roles.sql --role-only
+          supabase db dump --db-url "$SUPABASE_DB_URL" -f data.sql --data-only --use-copy
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: db-backup-${{ github.run_id }}
+          path: "*.sql"
+          retention-days: 30

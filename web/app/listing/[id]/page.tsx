@@ -16,7 +16,7 @@ import { Badge, Card, CardHeader, Notice } from "@/components/ui";
 type Props = { params: Promise<{ id: string }> };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
-  const p = getProperty((await params).id);
+  const p = await getProperty((await params).id);
   if (!p || p.status !== "approved") return { title: "Boarding not found" };
   const free = p.rooms.reduce((a, r) => a + (r.status === "available" ? r.vacant_beds : 0), 0);
   return {
@@ -28,13 +28,12 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 export default async function ListingPage({ params }: Props) {
   const { id } = await params;
   const user = await currentUser();
-  const p = getListingForViewer(id, user);
+  const p = await getListingForViewer(id);
   if (!p) notFound();
 
   const point = publicPoint(p.lat, p.lng, p.show_exact_location);
   const distance = haversine(point, CAMPUS);
-  const reviews = approvedReviews(p.id);
-  const mine = user?.role === "student" ? myReview(p.id, user.id) : undefined;
+  const [reviews, mine] = await Promise.all([approvedReviews(p.id), user?.role === "student" ? myReview(p.id, user.id) : undefined]);
   const available = p.rooms.filter((r) => r.status === "available");
   const free = available.reduce((a, r) => a + r.vacant_beds, 0);
   const isManager = user && (user.role === "admin" || p.owner_id === user.id);

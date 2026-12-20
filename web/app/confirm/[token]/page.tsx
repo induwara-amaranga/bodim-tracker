@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { getProperty } from "@/lib/data";
+import { supabaseAdmin } from "@/lib/supabase/admin";
+import { readConfirmToken } from "@/lib/token";
 import { confirmByToken } from "@/lib/actions/admin";
 import { Icon } from "@/components/icons";
 import { Card, buttonClass } from "@/components/ui";
@@ -10,12 +11,17 @@ export const metadata: Metadata = { title: "Confirm your listing", robots: { ind
 /**
  * One-tap "still accurate" link from the weekly reminder email (guide 10.12).
  * It confirms on a button POST, never on GET, because email scanners open links automatically.
- * Demo: the token is the listing id. With the backend it's an HMAC-signed token.
+ * The token is HMAC-signed (lib/token.ts); the owner doesn't need to be signed in.
  */
 export default async function ConfirmPage({ params, searchParams }: { params: Promise<{ token: string }>; searchParams: Promise<{ done?: string }> }) {
   const { token } = await params;
   const { done } = await searchParams;
-  const p = getProperty(token);
+  const id = readConfirmToken(token);
+  // Service role: the owner may be signed out. Only the title and free beds are shown.
+  const { data } = id
+    ? await supabaseAdmin().from("properties").select("id, title, status, rooms(vacant_beds, status)").eq("id", id).maybeSingle()
+    : { data: null };
+  const p = data as { id: string; title: string; status: string; rooms: { vacant_beds: number; status: string }[] } | null;
 
   return (
     <div className="mx-auto max-w-sm px-4 py-16">
@@ -33,7 +39,7 @@ export default async function ConfirmPage({ params, searchParams }: { params: Pr
             <p className="mt-1 text-sm text-slate-600">Students will see &quot;{p.title}&quot; as updated today.</p>
           </>
         ) : (
-          <form action={confirmByToken.bind(null, p.id)}>
+          <form action={confirmByToken.bind(null, token)}>
             <h1 className="text-lg font-semibold">Is &quot;{p.title}&quot; still accurate?</h1>
             <p className="mt-1 text-sm text-slate-600">
               {p.rooms.reduce((a, r) => a + (r.status === "available" ? r.vacant_beds : 0), 0)} free beds are listed right now.

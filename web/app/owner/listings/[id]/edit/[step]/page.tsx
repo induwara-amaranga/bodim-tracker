@@ -30,7 +30,7 @@ const TITLES: Record<Step, string> = {
 export default async function EditStepPage({ params }: Props) {
   const { id, step } = await params;
   const user = await requireRole(["owner", "admin"], `/owner/listings/${id}/edit/${step}`);
-  const p = getProperty(id);
+  const p = await getProperty(id);
   if (!p || !isStep(step) || (user.role !== "admin" && p.owner_id !== user.id)) notFound();
   const next = `/owner/listings/${id}/edit/${STEPS[STEPS.indexOf(step) + 1] ?? "submit"}`;
 
