@@ -18,6 +18,8 @@ export type Profile = {
   id: string;
   role: Role;
   full_name: string;
+  username?: string;
+  /** Empty until the user adds one. */
   email: string;
   phone?: string;
   whatsapp?: string;

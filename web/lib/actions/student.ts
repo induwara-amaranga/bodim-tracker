@@ -36,7 +36,7 @@ export async function sendEnquiry(propertyId: string, _: FormState, fd: FormData
   if (error) return { message: error.code === "42501" ? "This listing is no longer available." : error.message };
   await notifyNewEnquiry(propertyId, parsed.data.message, parsed.data.student_phone).catch(() => {});
   revalidatePath("/", "layout");
-  return { ok: true, message: "Enquiry sent. The owner will be emailed and will reply to you directly." };
+  return { ok: true, message: "Enquiry sent. The owner will reply to you directly." };
 }
 
 export async function reportListing(propertyId: string, _: FormState, fd: FormData): Promise<FormState> {

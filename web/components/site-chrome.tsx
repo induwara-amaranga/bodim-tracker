@@ -62,7 +62,7 @@ export async function SiteHeader() {
           ) : (
             <ButtonLink href="/login" variant="secondary" size="sm" className="hidden md:inline-flex">Sign in</ButtonLink>
           )}
-          <QuickPanel links={links} user={user ? { name: user.full_name, email: user.email, role: user.role } : null} />
+          <QuickPanel links={links} user={user ? { name: user.full_name, email: user.email || `@${user.username}`, role: user.role } : null} />
         </div>
       </div>
     </header>

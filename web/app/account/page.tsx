@@ -2,11 +2,14 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { requireUser } from "@/lib/session";
 import { becomeOwner, signOut } from "@/lib/actions/session";
-import { changeEmail, deleteAccount, updateProfile } from "@/lib/actions/account";
+import { changeEmail, connectGoogle, deleteAccount, savePassword, updateProfile } from "@/lib/actions/account";
 import { displayPhone, shortDate } from "@/lib/format";
+import { googleEnabled, signedInWithoutPassword } from "@/lib/auth";
+import { supabaseServer } from "@/lib/supabase/server";
+import { GoogleButton } from "@/components/auth-parts";
 import { ActionForm, Field, SubmitButton } from "@/components/forms";
 import { Icon } from "@/components/icons";
-import { Badge, Card, CardHeader, Input, PageHeader, buttonClass } from "@/components/ui";
+import { Badge, Card, CardHeader, Input, Notice, PageHeader, buttonClass } from "@/components/ui";
 
 export const metadata: Metadata = { title: "Account settings" };
 
@@ -16,18 +19,29 @@ const ROLE_TEXT = {
   admin: "Review listings, moderate reviews and manage the site.",
 } as const;
 
-export default async function AccountPage() {
+const ERRORS: Record<string, string> = {
+  link: "That didn't work. The link may have expired, or that Google account may already belong to another Bodim Tracker account.",
+  google: "We couldn't connect Google right now. Please try again later.",
+};
+
+export default async function AccountPage({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
+  const { error } = await searchParams;
   const user = await requireUser("/account");
+  const supabase = await supabaseServer();
+  const [{ data: { user: auth } }, google, noPasswordNeeded] = await Promise.all([supabase.auth.getUser(), googleEnabled(), signedInWithoutPassword()]);
+  const googleIdentity = auth?.identities?.find((i) => i.provider === "google");
   return (
     <div className="mx-auto max-w-3xl px-4 py-8">
-      <PageHeader title="Account settings" description={`Signed in as ${user.email}`} />
+      <PageHeader title="Account settings" description={`Signed in as ${user.username ?? user.email}`} />
+
+      {error && ERRORS[error] && <Notice tone="red" className="mb-4">{ERRORS[error]}</Notice>}
 
       <div className="space-y-6">
         <Card>
           <CardHeader title="Profile" description="Your name is shown to owners when you send an enquiry. Reviews show only your first name and initial, or nothing if you post anonymously." />
           <ActionForm action={updateProfile} className="grid gap-4 p-5 sm:grid-cols-2">
             <Field name="full_name" label="Full name" className="sm:col-span-2">
-              <Input id="full_name" name="full_name" autoComplete="name" defaultValue={user.full_name === user.email.split("@")[0] ? "" : user.full_name} placeholder="e.g. Nimal Perera" />
+              <Input id="full_name" name="full_name" autoComplete="name" defaultValue={[user.username, user.email.split("@")[0]].includes(user.full_name) ? "" : user.full_name} placeholder="e.g. Nimal Perera" />
             </Field>
             <Field name="phone" label="Mobile number" optional hint="Owners see it only on enquiries you send.">
               <Input id="phone" name="phone" inputMode="tel" autoComplete="tel" placeholder="07X XXX XXXX" defaultValue={user.phone ? displayPhone(user.phone) : ""} />
@@ -40,13 +54,46 @@ export default async function AccountPage() {
         </Card>
 
         <Card>
-          <CardHeader title="Email" description="You sign in with a link sent to this address." />
+          <CardHeader
+            title={user.username ? "Password" : "Username and password"}
+            description={user.username ? `Your username is ${user.username}.` : "Add these to sign in without an email link."}
+          />
+          <ActionForm action={savePassword} resetOnSuccess className="grid gap-4 p-5 sm:grid-cols-2">
+            {!user.username && (
+              <Field name="username" label="Username" hint="3 to 20 letters, numbers or underscores. You can't change it later." className="sm:col-span-2">
+                <Input id="username" name="username" autoComplete="username" autoCapitalize="none" spellCheck={false} maxLength={20} />
+              </Field>
+            )}
+            {user.username && !noPasswordNeeded && (
+              <Field name="current_password" label="Current password" className="sm:col-span-2">
+                <Input id="current_password" name="current_password" type="password" autoComplete="current-password" />
+              </Field>
+            )}
+            <Field name="new_password" label="New password" hint="At least 8 characters.">
+              <Input id="new_password" name="new_password" type="password" autoComplete="new-password" />
+            </Field>
+            <Field name="new_password2" label="Repeat new password">
+              <Input id="new_password2" name="new_password2" type="password" autoComplete="new-password" />
+            </Field>
+            <div className="sm:col-span-2"><SubmitButton icon="key" variant="secondary">Save password</SubmitButton></div>
+          </ActionForm>
+        </Card>
+
+        <Card id="sign-in">
+          <CardHeader title="Email and Google (optional)" description="Add either one to get back in if you forget your password." />
           <ActionForm action={changeEmail} className="space-y-3 p-5">
-            <Field name="email" label="New email address">
-              <Input id="email" name="email" type="email" autoComplete="email" placeholder={user.email} />
+            <Field name="email" label={user.email ? "Change email address" : "Add an email address"} hint={user.email ? `Now: ${user.email}` : "You can then sign in with a link sent to it, and we can email you about enquiries."}>
+              <Input id="email" name="email" type="email" autoComplete="email" placeholder="you@example.com" />
             </Field>
             <SubmitButton icon="mail" variant="secondary">Send confirmation link</SubmitButton>
           </ActionForm>
+          {googleIdentity ? (
+            <p className="flex items-center gap-1.5 border-t border-slate-100 p-5 text-sm text-slate-600">
+              <Icon name="check" className="size-4 text-green-700" /> Google connected: {String(googleIdentity.identity_data?.email ?? "")}
+            </p>
+          ) : google && (
+            <div className="border-t border-slate-100 p-5"><GoogleButton action={connectGoogle}>Connect Google</GoogleButton></div>
+          )}
         </Card>
 
         <Card>

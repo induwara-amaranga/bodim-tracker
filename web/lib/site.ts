@@ -12,9 +12,9 @@ export async function siteUrl(): Promise<string> {
   return `${h.get("x-forwarded-proto") ?? "http"}://${h.get("host")}`;
 }
 
-/** Same, without request headers (cron jobs, emails). */
+/** Same, without request headers (cron jobs, emails, canonical URLs). Vercel sets the second one by itself. */
 export function siteUrlSync(): string {
-  return normalise(process.env.NEXT_PUBLIC_SITE_URL?.trim() || "http://localhost:3000");
+  return normalise(process.env.NEXT_PUBLIC_SITE_URL?.trim() || process.env.VERCEL_PROJECT_PRODUCTION_URL || "http://localhost:3000");
 }
 
 function normalise(url: string) {

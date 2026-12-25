@@ -51,5 +51,8 @@ export async function GET(req: Request) {
     if (owner?.email) await sendHiddenNotice(owner.email, p.title);
   }
 
+  // 3) Old sign-in attempt counters are no use after a day.
+  await db.from("auth_attempts").delete().lt("at", iso(now - day));
+
   return NextResponse.json({ reminded, expired: expired?.length ?? 0 });
 }

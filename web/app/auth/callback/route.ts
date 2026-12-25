@@ -1,10 +1,9 @@
 import { NextResponse, type NextRequest } from "next/server";
 import type { EmailOtpType } from "@supabase/supabase-js";
+import { safeNext } from "@/lib/safe-next";
 import { supabaseServer } from "@/lib/supabase/server";
 
-const safeNext = (next: string | null) => (next && next.startsWith("/") && !next.startsWith("//") ? next : "/welcome");
-
-/** Magic-link and Google sign-in land here (guide 10.2). */
+/** Email links, email confirmations and Google land here (guide 10.2). */
 export async function GET(request: NextRequest) {
   const url = request.nextUrl;
   const next = safeNext(url.searchParams.get("next"));
@@ -19,6 +18,7 @@ export async function GET(request: NextRequest) {
       ? await supabase.auth.verifyOtp({ token_hash: tokenHash, type })
       : { error: new Error("Missing code") };
 
+  if (error && next === "/account") return NextResponse.redirect(new URL("/account?error=link", request.url));
   if (error) return NextResponse.redirect(new URL("/login?error=link", request.url));
   return NextResponse.redirect(new URL(next, request.url));
 }

@@ -3,15 +3,25 @@ import Link from "next/link";
 import { loosenSuggestion, searchAll, searchListings } from "@/lib/data";
 import { activeFilters, nearPoint, parseSearch, toSearchString } from "@/lib/search-params";
 import { cn } from "@/lib/format";
+import { pageMeta } from "@/lib/seo";
 import { FilterPanel, SortSelect } from "@/components/search/filter-panel";
 import { ListingCard } from "@/components/listing";
 import { SearchMap } from "@/components/map/lazy";
 import { Icon } from "@/components/icons";
 import { ButtonLink, Card, EmptyState, Notice } from "@/components/ui";
 
-export const metadata: Metadata = { title: "Find a boarding" };
+type Props = { searchParams: Promise<Record<string, string | string[] | undefined>> };
 
-export default async function SearchPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+export async function generateMetadata({ searchParams }: Props): Promise<Metadata> {
+  return pageMeta({
+    title: "Find a boarding near Peradeniya University",
+    description: "Search student boardings near the University of Peradeniya by rent, room type, area, facilities and distance from campus. Only places with free beds are shown.",
+    path: "/search",
+    index: toSearchString(parseSearch(await searchParams)) === "", // filters make endless near-copies of this page
+  });
+}
+
+export default async function SearchPage({ searchParams }: Props) {
   const q = parseSearch(await searchParams);
   const { rows, total } = await searchListings(q);
   const chips = activeFilters(q);

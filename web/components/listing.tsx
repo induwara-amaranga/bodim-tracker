@@ -66,10 +66,10 @@ export function StatusBadge({ status }: { status: ListingStatus }) {
 
 // ---------- Photos ----------
 /** Uploaded photo, or a coloured placeholder tile when there is none. */
-export function PhotoTile({ photo, className, label = true }: { photo: Photo | null; className?: string; label?: boolean }) {
+export function PhotoTile({ photo, className, label = true, eager = false }: { photo: Photo | null; className?: string; label?: boolean; eager?: boolean }) {
   if (photo?.src) {
     // eslint-disable-next-line @next/next/no-img-element -- already compressed in the browser (guide 10.6)
-    return <img src={photo.src} alt={photo.caption} loading="lazy" className={cn("object-cover", className)} />;
+    return <img src={photo.src} alt={photo.caption} loading={eager ? "eager" : "lazy"} fetchPriority={eager ? "high" : undefined} className={cn("object-cover", className)} />;
   }
   const hue = photo?.hue ?? 210;
   return (
@@ -107,7 +107,7 @@ export function ListingCard({ row, nearPin }: { row: SearchRow; nearPin?: boolea
       href={`/listing/${row.id}`}
       className="group flex flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs transition hover:border-brand-300 hover:shadow-md sm:flex-row"
     >
-      <PhotoTile photo={row.cover} className="h-44 w-full shrink-0 sm:h-auto sm:w-56" />
+      <PhotoTile photo={row.cover && { ...row.cover, caption: `${row.title}, ${row.area}` }} className="h-44 w-full shrink-0 sm:h-auto sm:w-56" />
       <div className="flex min-w-0 flex-1 flex-col gap-2 p-4">
         <div className="flex flex-wrap items-center gap-1.5">
           <GenderBadge g={row.gender_policy} />

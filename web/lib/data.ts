@@ -6,6 +6,7 @@ import { nearPoint, type SearchQuery } from "./search-params";
 import { supabaseServer } from "./supabase/server";
 import { PROPERTY_SELECT, PUBLIC_PROPERTY_SELECT, photoUrl, toEnquiry, toProfile, toProperty, toReport, toReview } from "./rows";
 import { daysSince } from "./format";
+import type { Area } from "./constants";
 import type { Profile, Property, Review, SearchRow } from "./types";
 
 const PAGE = 12;
@@ -138,15 +139,26 @@ export async function featuredListings(n = 3) {
   return (await runSearch({ beds: 1, areas: [], f: [], sort: "fresh", page: 1, view: "list" }, n)).rows;
 }
 
+/** Every listing search engines should know about: approved and confirmed in the last 30 days. */
+export async function liveListingIndex() {
+  const supabase = await supabaseServer();
+  const rows = check(
+    await supabase.from("properties").select("id, area, last_confirmed_at")
+      .eq("status", "approved").gt("last_confirmed_at", isoAgo(30)).order("last_confirmed_at", { ascending: false }),
+  );
+  return (rows ?? []) as { id: string; area: Area; last_confirmed_at: string }[];
+}
+
 export async function siteStats() {
   const supabase = await supabaseServer();
   const [live, reviews] = await Promise.all([
-    supabase.from("properties").select("id, rooms(vacant_beds, status)").eq("status", "approved").gt("last_confirmed_at", isoAgo(30)),
+    supabase.from("properties").select("id, area, rooms(vacant_beds, status)").eq("status", "approved").gt("last_confirmed_at", isoAgo(30)),
     supabase.from("reviews").select("id", { count: "exact", head: true }).eq("status", "approved"),
   ]);
-  const props = (live.data ?? []) as { rooms: { vacant_beds: number; status: string }[] }[];
+  const props = (live.data ?? []) as { area: Area; rooms: { vacant_beds: number; status: string }[] }[];
   return {
     listings: props.length,
+    areas: [...new Set(props.map((p) => p.area))],
     freeBeds: props.reduce((a, p) => a + p.rooms.reduce((b, r) => b + (r.status === "available" ? r.vacant_beds : 0), 0), 0),
     reviews: reviews.count ?? 0,
   };

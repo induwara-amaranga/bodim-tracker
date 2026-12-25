@@ -1,21 +1,28 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { redirect } from "next/navigation";
-import { requestMagicLink, signInWithGoogle } from "@/lib/actions/session";
+import { requestMagicLink, signIn, signInWithGoogle } from "@/lib/actions/session";
 import { currentUser, homeFor } from "@/lib/session";
+import { googleEnabled } from "@/lib/auth";
+import { isSafeNext, safeNext } from "@/lib/safe-next";
+import { GoogleButton } from "@/components/auth-parts";
 import { ActionForm, Field, SubmitButton } from "@/components/forms";
 import { Card, Input, Notice } from "@/components/ui";
 
-export const metadata: Metadata = { title: "Sign in" };
+export const metadata: Metadata = { title: "Sign in", robots: { index: false } };
 
 const ERRORS: Record<string, string> = {
-  link: "That sign-in link has expired or was already used. Ask for a new one below.",
-  google: "Google sign-in didn't work. Try again, or use the email link.",
+  link: "That link has expired or was already used. Please try again.",
+  google: "Google sign-in didn't work. Please try again.",
 };
 
 export default async function LoginPage({ searchParams }: { searchParams: Promise<{ next?: string; error?: string }> }) {
-  const { next, error } = await searchParams;
+  const { next: rawNext, error } = await searchParams;
+  const next = isSafeNext(rawNext) ? rawNext : undefined;
   const user = await currentUser();
-  if (user) redirect(next?.startsWith("/") && !next.startsWith("//") ? next : homeFor(user.role));
+  if (user) redirect(safeNext(next, homeFor(user.role)));
+  const google = await googleEnabled();
+  const hiddenNext = next && <input type="hidden" name="next" value={next} />;
 
   return (
     <div className="mx-auto max-w-md px-4 py-12">
@@ -24,22 +31,36 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
 
       {error && ERRORS[error] && <Notice tone="red" className="mt-4">{ERRORS[error]}</Notice>}
 
-      <Card className="mt-6 space-y-4 p-5">
-        <ActionForm action={requestMagicLink} className="space-y-3">
-          {next && <input type="hidden" name="next" value={next} />}
-          <Field name="email" label="Email">
-            <Input id="email" name="email" type="email" autoComplete="email" placeholder="you@example.com" required />
+      <Card className="mt-6 p-5">
+        <ActionForm action={signIn} className="space-y-3">
+          {hiddenNext}
+          <Field name="username" label="Username">
+            <Input id="username" name="username" autoComplete="username" autoCapitalize="none" spellCheck={false} required />
           </Field>
-          <SubmitButton icon="mail" className="w-full">Email me a sign-in link</SubmitButton>
+          <Field name="password" label="Password">
+            <Input id="password" name="password" type="password" autoComplete="current-password" required />
+          </Field>
+          <SubmitButton className="w-full">Sign in</SubmitButton>
         </ActionForm>
-        <div className="flex items-center gap-3 text-xs text-slate-400"><span className="h-px flex-1 bg-slate-200" />or<span className="h-px flex-1 bg-slate-200" /></div>
-        <form action={signInWithGoogle.bind(null, next)}>
-          <button className="flex w-full items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 shadow-xs hover:bg-slate-50">
-            <span className="font-bold text-[#4285f4]">G</span> Continue with Google
-          </button>
-        </form>
       </Card>
-      <p className="mt-4 text-xs text-slate-500">No password needed. New here? Signing in creates your account.</p>
+      <p className="mt-4 text-sm text-slate-600">
+        New here? <Link href={next ? `/signup?next=${encodeURIComponent(next)}` : "/signup"} className="font-medium text-brand-700 hover:underline">Create an account</Link>
+      </p>
+
+      <details className="mt-6 text-sm text-slate-600">
+        <summary className="cursor-pointer font-medium text-slate-700">Forgot your password, or prefer {google ? "Google or an email link" : "an email link"}?</summary>
+        <Card className="mt-3 space-y-4 p-5">
+          <p className="text-xs text-slate-500">These work if you&apos;ve added them to your account. Once signed in, you can set a new password in Account settings.</p>
+          <ActionForm action={requestMagicLink} className="space-y-3">
+            {hiddenNext}
+            <Field name="email" label="Email">
+              <Input id="email" name="email" type="email" autoComplete="email" placeholder="you@example.com" required />
+            </Field>
+            <SubmitButton icon="mail" variant="secondary" className="w-full">Email me a sign-in link</SubmitButton>
+          </ActionForm>
+          {google && <GoogleButton action={signInWithGoogle.bind(null, next)}>Continue with Google</GoogleButton>}
+        </Card>
+      </details>
     </div>
   );
 }

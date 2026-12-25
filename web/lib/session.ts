@@ -6,6 +6,7 @@ import { redirect } from "next/navigation";
 import { supabaseServer } from "./supabase/server";
 import { supabaseAdmin } from "./supabase/admin";
 import { toProfile } from "./rows";
+import { realEmail } from "./username";
 import type { Profile, Role } from "./types";
 
 export const currentUser = cache(async (): Promise<Profile | undefined> => {
@@ -18,7 +19,7 @@ export const currentUser = cache(async (): Promise<Profile | undefined> => {
   const meta = user.user_metadata ?? {};
   const { data: created } = await supabaseAdmin()
     .from("profiles")
-    .upsert({ id: user.id, email: user.email, full_name: meta.full_name ?? meta.name ?? null }, { onConflict: "id", ignoreDuplicates: true })
+    .upsert({ id: user.id, email: realEmail(user.email), full_name: meta.full_name ?? meta.name ?? null }, { onConflict: "id", ignoreDuplicates: true })
     .select("*")
     .maybeSingle();
   return created ? toProfile(created) : undefined;

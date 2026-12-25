@@ -28,6 +28,12 @@ export default async function OwnerDashboard({ searchParams }: { searchParams: P
         action={<ButtonLink href="/owner/listings/new"><Icon name="plus" className="size-4" /> Add a boarding</ButtonLink>}
       />
       {user.role === "admin" && <Notice tone="blue" className="mb-4">You&apos;re the admin. Listings you create on owners&apos; behalf appear in the <Link href="/admin" className="underline">admin area</Link>.</Notice>}
+      {user.role === "owner" && !user.email && (
+        <Notice tone="amber" className="mb-4">
+          You haven&apos;t added an email, so we can&apos;t remind you to confirm your free beds. Listings not confirmed for 30 days are hidden.{" "}
+          <Link href="/account#sign-in" className="font-medium underline">Add an email</Link>
+        </Notice>
+      )}
       {sp.submitted && <Notice tone="green" className="mb-4">Submitted! We&apos;ll call you to check the details, usually within two days. Your listing goes live once approved.</Notice>}
       {sp.claimed && <Notice tone="green" className="mb-4">The listing is now yours to manage.</Notice>}
 

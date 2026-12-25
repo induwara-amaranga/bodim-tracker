@@ -16,6 +16,7 @@ export const AREAS = [
   "Other",
 ] as const;
 export type Area = (typeof AREAS)[number];
+export const areaSlug = (a: Area) => a.toLowerCase().replace(/ /g, "-");
 
 export const FACILITIES = {
   wifi: "Wi-Fi",

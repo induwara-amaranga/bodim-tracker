@@ -1,8 +1,13 @@
 import type { Metadata } from "next";
+import { pageMeta } from "@/lib/seo";
 import { Icon } from "@/components/icons";
 import { ButtonLink, Card } from "@/components/ui";
 
-export const metadata: Metadata = { title: "List your boarding" };
+export const metadata: Metadata = pageMeta({
+  title: "List your boarding for free",
+  description: "Own a boarding near the University of Peradeniya? List your rooms and free beds at no cost. Students contact you directly by WhatsApp or phone, with no commission.",
+  path: "/owners",
+});
 
 const steps = [
   { icon: "edit", title: "Add your boarding", text: "Rooms, beds, price range, room size and photos. It takes about 10 minutes on your phone." },

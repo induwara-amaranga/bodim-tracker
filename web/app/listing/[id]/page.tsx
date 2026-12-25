@@ -3,13 +3,15 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { approvedReviews, capacityOf, getListingForViewer, getProperty, myReview } from "@/lib/data";
 import { currentUser } from "@/lib/session";
-import { BILL_LABEL, CAMPUS, GENDER_LABEL, ROOM_TYPE_LABEL } from "@/lib/constants";
-import { distanceLabel, freshness, haversine, lkr, priceRange, publicPoint, shortDate, walkMinutes } from "@/lib/format";
+import { BILL_LABEL, CAMPUS, ROOM_TYPE_LABEL } from "@/lib/constants";
+import { distanceLabel, haversine, lkr, priceRange, publicPoint, shortDate, walkMinutes } from "@/lib/format";
+import { areaPath, breadcrumbJsonLd, freeBeds, isLive, listingDescription, listingJsonLd, listingTitle, pageMeta } from "@/lib/seo";
 import type { Property } from "@/lib/types";
 import { ContactButtons, EnquiryForm, ReportButton, ReviewForm } from "@/components/listing-actions";
 import { FacilityList, FreshnessBadge, GenderBadge, PhotoTile, RatingInline, StatusBadge, VerifiedBadge } from "@/components/listing";
 import { RatingSummary, ReviewItem } from "@/components/reviews";
 import { ListingMap } from "@/components/map/lazy";
+import { JsonLd } from "@/components/json-ld";
 import { Icon } from "@/components/icons";
 import { Badge, Card, CardHeader, Notice } from "@/components/ui";
 
@@ -17,12 +19,14 @@ type Props = { params: Promise<{ id: string }> };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const p = await getProperty((await params).id);
-  if (!p || p.status !== "approved") return { title: "Boarding not found" };
-  const free = p.rooms.reduce((a, r) => a + (r.status === "available" ? r.vacant_beds : 0), 0);
-  return {
-    title: `${p.title} · ${free} beds free · ${GENDER_LABEL[p.gender_policy]} · ${p.area}`,
-    description: p.description.slice(0, 160),
-  };
+  if (!p || p.status !== "approved") return { title: "Boarding not found", robots: { index: false } };
+  return pageMeta({
+    title: listingTitle(p),
+    description: listingDescription(p),
+    path: `/listing/${p.id}`,
+    image: p.photos[0]?.src,
+    index: isLive(p), // expired listings leave Google when they leave our own search
+  });
 }
 
 export default async function ListingPage({ params }: Props) {
@@ -34,13 +38,22 @@ export default async function ListingPage({ params }: Props) {
   const point = publicPoint(p.lat, p.lng, p.show_exact_location);
   const distance = haversine(point, CAMPUS);
   const [reviews, mine] = await Promise.all([approvedReviews(p.id), user?.role === "student" ? myReview(p.id, user.id) : undefined]);
-  const available = p.rooms.filter((r) => r.status === "available");
-  const free = available.reduce((a, r) => a + r.vacant_beds, 0);
+  const free = freeBeds(p);
   const isManager = user && (user.role === "admin" || p.owner_id === user.id);
-  const live = p.status === "approved" && freshness(p.last_confirmed_at) !== "expired";
+  const live = isLive(p);
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-6">
+      {live && (
+        <>
+          <JsonLd data={listingJsonLd(p)} />
+          <JsonLd data={breadcrumbJsonLd([
+            { name: "Home", path: "/" },
+            p.area === "Other" ? { name: "Find a boarding", path: "/search" } : { name: p.area, path: areaPath(p.area) },
+            { name: p.title, path: `/listing/${p.id}` },
+          ])} />
+        </>
+      )}
       <Link href="/search" className="mb-3 inline-flex items-center gap-1 text-sm text-slate-500 hover:text-slate-800">
         <Icon name="arrowLeft" className="size-4" /> Back to search
       </Link>
@@ -171,7 +184,7 @@ function Gallery({ p }: { p: Property }) {
   if (!first) return <PhotoTile photo={null} className="h-56 w-full rounded-xl" />;
   return (
     <div className="grid h-64 grid-cols-4 grid-rows-2 gap-2 overflow-hidden rounded-xl sm:h-80">
-      <PhotoTile photo={first} className="col-span-4 row-span-2 h-full w-full sm:col-span-2" />
+      <PhotoTile photo={first} eager className="col-span-4 row-span-2 h-full w-full sm:col-span-2" />
       {rest.slice(0, 4).map((ph) => <PhotoTile key={ph.id} photo={ph} className="hidden h-full w-full sm:flex" />)}
     </div>
   );

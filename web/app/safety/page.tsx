@@ -1,7 +1,12 @@
 import type { Metadata } from "next";
+import { pageMeta } from "@/lib/seo";
 import { ProsePage } from "@/components/prose-page";
 
-export const metadata: Metadata = { title: "Safety tips for students" };
+export const metadata: Metadata = pageMeta({
+  title: "Boarding safety tips for students",
+  description: "What to check before you pay an advance for a boarding: visiting, receipts, electricity and water, gate times and the walk back to campus at night.",
+  path: "/safety",
+});
 
 export default function SafetyPage() {
   return (
