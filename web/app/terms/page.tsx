@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { CONTACT } from "@/lib/constants";
 import { pageMeta } from "@/lib/seo";
 import { ProsePage } from "@/components/prose-page";
 
@@ -54,6 +55,9 @@ export default function TermsPage() {
         { heading: "Ending accounts and changes", items: [
           "You can delete your account in Account settings at any time. We may suspend an account that breaks these terms.",
           "If we change these terms, we'll update this page and the date at the top.",
+        ] },
+        { heading: "Contact us", items: [
+          `Email ${CONTACT.email} or call ${CONTACT.phone}.`,
         ] },
       ]}
     />

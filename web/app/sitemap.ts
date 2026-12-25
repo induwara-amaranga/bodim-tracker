@@ -1,6 +1,6 @@
 import type { MetadataRoute } from "next";
 import { liveListingIndex } from "@/lib/data";
-import { AREA_PAGES, absolute, areaPath } from "@/lib/seo";
+import { AREA_PAGES, GENDER_PAGES, HOME_LANGUAGES, absolute, areaPath } from "@/lib/seo";
 
 /** Built on each request, so new and expired listings show up straight away. */
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
@@ -8,8 +8,15 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const newest = (rows: typeof listings) => rows.map((r) => r.last_confirmed_at).sort().at(-1);
   const page = (path: string, lastModified?: string) => ({ url: absolute(path), ...(lastModified && { lastModified }) });
   return [
-    page("/", newest(listings)),
+    ...["/", "/si"].map((p) => ({
+      ...page(p, newest(listings)),
+      alternates: { languages: Object.fromEntries(Object.entries(HOME_LANGUAGES).map(([lang, path]) => [lang, absolute(path)])) },
+    })),
     page("/search", newest(listings)),
+    ...GENDER_PAGES.flatMap((g) => {
+      const rows = listings.filter((r) => r.gender_policy === g.gender);
+      return rows.length ? [page(`/boardings/${g.slug}`, newest(rows))] : [];
+    }),
     // An area page is only worth indexing once it has a boarding on it.
     ...AREA_PAGES.flatMap((a) => {
       const rows = listings.filter((r) => r.area === a);

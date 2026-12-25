@@ -1,6 +1,8 @@
 import type { LatLng } from "./types";
 
 export const SITE_NAME = "Bodim Tracker";
+/** Public contact details: footer, privacy, terms, structured data and llms.txt. */
+export const CONTACT = { email: "info@bodimtracker.southsft.com", phone: "076 053 7926", phoneIntl: "+94760537926" } as const;
 export const UNIVERSITY = { name: "University of Peradeniya", short: "UoP" } as const;
 /** Reference point for distances. Check it in OpenStreetMap before launch. */
 export const CAMPUS: LatLng = [7.2549, 80.5966];

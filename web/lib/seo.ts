@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { AREAS, CAMPUS, SITE_NAME, UNIVERSITY, GENDER_LABEL, FACILITIES, areaSlug, type Area } from "./constants";
+import { AREAS, CAMPUS, CONTACT, SITE_NAME, UNIVERSITY, GENDER_LABEL, FACILITIES, areaSlug, type Area } from "./constants";
 import { distanceLabel, freshness, haversine, lkr, priceRange, publicPoint } from "./format";
 import { siteUrlSync } from "./site";
 import type { Property } from "./types";
@@ -7,18 +7,28 @@ import type { Property } from "./types";
 export const absolute = (path: string) => `${siteUrlSync()}${path === "/" ? "" : path}`;
 
 /** Title, description, canonical URL and share preview for a public page. */
-export function pageMeta({ title, description, path, image, index = true, absoluteTitle = false }: {
+export function pageMeta({ title, description, path, image, index = true, absoluteTitle = false, languages, locale = "en_LK" }: {
   title: string; description: string; path: string; image?: string; index?: boolean; absoluteTitle?: boolean;
+  languages?: Record<string, string>; locale?: string;
 }): Metadata {
   return {
     title: absoluteTitle ? { absolute: title } : title,
     description,
-    ...(index ? { alternates: { canonical: path } } : { robots: { index: false, follow: true } }),
+    ...(index ? { alternates: { canonical: path, languages } } : { robots: { index: false, follow: true } }),
     // A page's openGraph replaces the layout's, so the default image is repeated here.
-    openGraph: { type: "website", siteName: SITE_NAME, locale: "en_LK", title, description, url: path, images: [image ?? "/opengraph-image"] },
+    openGraph: { type: "website", siteName: SITE_NAME, locale, title, description, url: path, images: [image ?? "/opengraph-image"] },
     twitter: { card: "summary_large_image", title, description, images: [image ?? "/opengraph-image"] },
   };
 }
+
+/** The home page exists in English and Sinhala; each version points to the other. */
+export const HOME_LANGUAGES = { "en-LK": "/", "si-LK": "/si", "x-default": "/" };
+
+/** Pages for the two searches students make most besides an area. */
+export const GENDER_PAGES = [
+  { slug: "girls", gender: "female", label: "Girls" },
+  { slug: "boys", gender: "male", label: "Boys" },
+] as const;
 
 /** Areas that get their own page. "Other" isn't a place. */
 export const AREA_PAGES = AREAS.filter((a) => a !== "Other");
@@ -58,10 +68,11 @@ export function siteJsonLd() {
     "@graph": [
       {
         "@type": "Organization", "@id": id, name: SITE_NAME, url: siteUrlSync(), logo: absolute("/icon.svg"),
+        email: CONTACT.email, telephone: CONTACT.phoneIntl,
         description: `A free directory of student boardings near the ${UNIVERSITY.name}, with live bed availability.`,
-        areaServed: { "@type": "City", name: "Peradeniya, Kandy, Sri Lanka" },
+        areaServed: { "@type": "City", name: "Kandy", containedInPlace: { "@type": "Country", name: "Sri Lanka" } },
       },
-      { "@type": "WebSite", "@id": `${siteUrlSync()}/#website`, name: SITE_NAME, url: siteUrlSync(), inLanguage: "en", publisher: { "@id": id } },
+      { "@type": "WebSite", "@id": `${siteUrlSync()}/#website`, name: SITE_NAME, url: siteUrlSync(), inLanguage: ["en-LK", "si-LK"], publisher: { "@id": id } },
     ],
   };
 }

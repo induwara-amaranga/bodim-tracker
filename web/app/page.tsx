@@ -1,17 +1,18 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { featuredListings, siteStats } from "@/lib/data";
-import { AREAS, SITE_NAME } from "@/lib/constants";
-import { AREA_PAGES, areaPath, pageMeta, siteJsonLd } from "@/lib/seo";
+import { AREAS } from "@/lib/constants";
+import { AREA_PAGES, GENDER_PAGES, HOME_LANGUAGES, areaPath, pageMeta, siteJsonLd } from "@/lib/seo";
 import { JsonLd } from "@/components/json-ld";
 import { Icon, type IconName } from "@/components/icons";
 import { ListingCard } from "@/components/listing";
 import { ButtonLink, Card, Select } from "@/components/ui";
 
 export const metadata: Metadata = pageMeta({
-  title: `Boarding Places near Peradeniya University, Kandy | ${SITE_NAME}`,
+  title: "Boarding Places & Rooms for Rent near Peradeniya University",
   absoluteTitle: true,
-  description: "Find boarding places and rooms for rent near the University of Peradeniya, Kandy. See free beds, monthly rent, room sizes, photos and student reviews.",
+  languages: HOME_LANGUAGES,
+  description: "Student boarding places (bodim) and rooms for rent near the University of Peradeniya, Kandy. See free beds, monthly rent, room sizes, photos and student reviews.",
   path: "/",
 });
 
@@ -40,7 +41,7 @@ export default async function HomePage() {
             Boarding places near Peradeniya University, Kandy, that <span className="text-brand-700">actually have free beds</span>
           </h1>
           <p className="mt-4 max-w-2xl text-lg text-slate-600">
-            Compare price ranges, room sizes, distance from campus and reviews from students who stayed there, then contact the owner on WhatsApp.
+            Find rooms for rent and shared rooms for students. Compare price ranges, room sizes, distance from campus and reviews from students who stayed there, then contact the owner on WhatsApp.
           </p>
 
           <Card className="mt-8 max-w-4xl p-4 shadow-md">
@@ -110,8 +111,13 @@ export default async function HomePage() {
 
       {areas.length > 0 && (
         <section className="mx-auto max-w-6xl px-4 pb-6">
-          <h2 className="text-xl font-semibold text-slate-900">Boarding places by area</h2>
+          <h2 className="text-xl font-semibold text-slate-900">Browse boarding places</h2>
           <ul className="mt-3 flex flex-wrap gap-2">
+            {GENDER_PAGES.map((g) => (
+              <li key={g.slug}>
+                <Link href={`/boardings/${g.slug}`} className="inline-block rounded-full bg-white px-3 py-1.5 text-sm font-medium text-slate-700 ring-1 ring-slate-200 hover:ring-brand-300">{g.label}&apos; boardings</Link>
+              </li>
+            ))}
             {areas.map((a) => (
               <li key={a}>
                 <Link href={areaPath(a)} className="inline-block rounded-full bg-white px-3 py-1.5 text-sm font-medium text-slate-700 ring-1 ring-slate-200 hover:ring-brand-300">{a}</Link>

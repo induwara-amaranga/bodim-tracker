@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { CONTACT } from "@/lib/constants";
 import { pageMeta } from "@/lib/seo";
 import { ProsePage } from "@/components/prose-page";
 
@@ -53,6 +54,9 @@ export default function PrivacyPage() {
           "Owners can show an approximate location instead of the exact pin.",
           "Students can post reviews anonymously.",
           "If a listing or review shows your personal information without permission, use \"Report this listing\" on that page.",
+        ] },
+        { heading: "Contact us", items: [
+          `For questions about your information, or to ask us to correct or delete it, email ${CONTACT.email} or call ${CONTACT.phone}.`,
         ] },
         { heading: "Changes", items: [
           "If we change how we use personal information, we'll update this page and the date at the top.",

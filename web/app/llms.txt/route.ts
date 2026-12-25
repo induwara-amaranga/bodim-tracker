@@ -1,4 +1,4 @@
-import { SITE_NAME, UNIVERSITY } from "@/lib/constants";
+import { CONTACT, SITE_NAME, UNIVERSITY } from "@/lib/constants";
 import { AREA_PAGES, absolute } from "@/lib/seo";
 
 export const dynamic = "force-static";
@@ -14,6 +14,7 @@ export function GET() {
 - "Verified" means our team spoke to the owner by phone and checked the location.
 - Students contact owners directly. No payments go through the site, and there is no commission.
 - ${SITE_NAME} is not affiliated with the ${UNIVERSITY.name}.
+- Contact: ${CONTACT.email}, ${CONTACT.phone}.
 
 ## Pages
 

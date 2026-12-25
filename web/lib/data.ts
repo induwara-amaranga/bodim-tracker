@@ -143,10 +143,10 @@ export async function featuredListings(n = 3) {
 export async function liveListingIndex() {
   const supabase = await supabaseServer();
   const rows = check(
-    await supabase.from("properties").select("id, area, last_confirmed_at")
+    await supabase.from("properties").select("id, area, gender_policy, last_confirmed_at")
       .eq("status", "approved").gt("last_confirmed_at", isoAgo(30)).order("last_confirmed_at", { ascending: false }),
   );
-  return (rows ?? []) as { id: string; area: Area; last_confirmed_at: string }[];
+  return (rows ?? []) as { id: string; area: Area; gender_policy: Property["gender_policy"]; last_confirmed_at: string }[];
 }
 
 export async function siteStats() {

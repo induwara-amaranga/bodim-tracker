@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { currentUser } from "@/lib/session";
-import { SITE_NAME } from "@/lib/constants";
+import { CONTACT, SITE_NAME } from "@/lib/constants";
 import type { Role } from "@/lib/types";
 import { Icon } from "./icons";
 import { ButtonLink } from "./ui";
@@ -77,11 +77,16 @@ export async function SiteFooter() {
           <div>
             <Logo />
             <p className="mt-2">Live availability for student boardings near the University of Peradeniya.</p>
+            <p className="mt-3 flex flex-col items-start gap-1.5">
+              <a href={`tel:${CONTACT.phoneIntl}`} className="inline-flex items-center gap-1.5 hover:text-slate-800"><Icon name="phone" className="size-4" /> {CONTACT.phone}</a>
+              <a href={`mailto:${CONTACT.email}`} className="inline-flex items-center gap-1.5 break-all hover:text-slate-800"><Icon name="mail" className="size-4" /> {CONTACT.email}</a>
+            </p>
           </div>
           <div className="flex flex-col gap-1.5">
             <Link href="/search" className="hover:text-slate-800">Find a boarding</Link>
             <Link href="/owners" className="hover:text-slate-800">List your boarding</Link>
             <Link href="/safety" className="hover:text-slate-800">Safety tips for students</Link>
+            <Link href="/si" lang="si" hrefLang="si" className="hover:text-slate-800">සිංහල</Link>
           </div>
           <div className="flex flex-col gap-1.5">
             <Link href="/terms" className="hover:text-slate-800">Terms &amp; review guidelines</Link>
