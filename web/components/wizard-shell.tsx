@@ -14,7 +14,7 @@ export function stepDone(p: Property | undefined, s: Step) {
     case "location": return p.pin_set;
     case "facilities": return p.facilities.length > 0 || !!p.house_rules;
     case "rooms": return p.rooms.length > 0;
-    case "photos": return p.photos.length >= 3;
+    case "photos": return p.photos.length > 0;
     case "submit": return p.status !== "draft" && p.status !== "rejected";
   }
 }

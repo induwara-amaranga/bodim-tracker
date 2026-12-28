@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { getProperty } from "@/lib/data";
 import { requireRole } from "@/lib/session";
 import { submitForReview } from "@/lib/actions/owner";
+import { cn } from "@/lib/format";
 import { isStep, STEP_LABEL, STEPS, type Step } from "@/lib/wizard";
 import type { Property } from "@/lib/types";
 import { ContactForm, DetailsForm, FacilitiesForm, LocationForm, PhotosStep, RoomsEditor } from "@/components/wizard";
@@ -51,22 +52,22 @@ export default async function EditStepPage({ params }: Props) {
 }
 
 function SubmitStep({ p, isAdmin }: { p: Property; isAdmin: boolean }) {
-  const checks = (["contact", "location", "rooms", "photos"] as const).map((s) => ({ s, ok: stepDone(p, s) }));
-  const ready = checks.every((c) => c.ok);
+  const checks = (["contact", "location", "rooms", "photos"] as const).map((s) => ({ s, ok: stepDone(p, s), optional: s === "photos" }));
+  const ready = checks.every((c) => c.ok || c.optional);
   return (
     <div className="space-y-5">
       <div className="flex items-center gap-2 text-sm text-slate-600">Status: <StatusBadge status={p.status} /></div>
       {p.status === "rejected" && p.rejection_reason && <Notice tone="red">Not approved last time: {p.rejection_reason}</Notice>}
       <ul className="space-y-2">
-        {checks.map(({ s, ok }) => (
+        {checks.map(({ s, ok, optional }) => (
           <li key={s} className="flex items-center justify-between rounded-lg border border-slate-200 px-3 py-2 text-sm">
             <span className="flex items-center gap-2">
-              <Icon name={ok ? "check" : "alert"} className={ok ? "size-4 text-green-600" : "size-4 text-amber-500"} />
+              <Icon name={ok ? "check" : optional ? "info" : "alert"} className={cn("size-4", ok ? "text-green-600" : optional ? "text-slate-400" : "text-amber-500")} />
               {STEP_LABEL[s]}
-              {s === "photos" && <span className="text-slate-500">({p.photos.length} added, 3 needed)</span>}
+              {s === "photos" && <span className="text-slate-500">({p.photos.length ? `${p.photos.length} added` : "optional, add them any time"})</span>}
               {s === "rooms" && <span className="text-slate-500">({p.rooms.length} added)</span>}
             </span>
-            {!ok && <Link href={`/owner/listings/${p.id}/edit/${s}`} className="font-medium text-brand-700 hover:underline">Fix</Link>}
+            {!ok && <Link href={`/owner/listings/${p.id}/edit/${s}`} className="font-medium text-brand-700 hover:underline">{optional ? "Add" : "Fix"}</Link>}
           </li>
         ))}
       </ul>

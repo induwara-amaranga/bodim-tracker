@@ -404,7 +404,7 @@ export function PhotosStep({ p }: { p: Property }) {
 
   return (
     <div className="space-y-4">
-      <p className="text-sm text-slate-600">Add 3–8 clear photos: the front, each room, the bathroom and the kitchen. Please don&apos;t include people. Photos are resized on your phone before upload.</p>
+      <p className="text-sm text-slate-600">Photos are optional, and you can add them later. Until then students see &quot;Photos uploading soon&quot;. Up to 8 clear photos work best: the front, each room, the bathroom and the kitchen. Please don&apos;t include people. Photos are resized on your phone before upload.</p>
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         {p.photos.map((ph, i) => (
           <div key={ph.id} className="overflow-hidden rounded-lg border border-slate-200 bg-white">
@@ -433,7 +433,7 @@ export function PhotosStep({ p }: { p: Property }) {
       <input ref={input} type="file" accept="image/*" multiple hidden onChange={(e) => upload(e.target.files)} />
       {error && <Notice tone="red">{error}</Notice>}
       <div className="flex items-center justify-between border-t border-slate-100 pt-4">
-        <p className="text-sm text-slate-500">{p.photos.length} of 8 · at least 3 needed to submit</p>
+        <p className="text-sm text-slate-500">{p.photos.length} of 8 · optional</p>
         <Button onClick={() => start(() => continueFromPhotos(p.id))} disabled={pending}>
           Continue <Icon name="arrowRight" className="size-4" />
         </Button>

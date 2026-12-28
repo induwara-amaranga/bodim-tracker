@@ -35,7 +35,7 @@ export default async function AdminListing({ params }: { params: Promise<{ id: s
         <div className="space-y-6">
           <Card className="p-5">
             <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
-              {p.photos.length ? p.photos.map((ph) => <PhotoTile key={ph.id} photo={ph} className="h-28 w-full rounded-lg" />) : <p className="text-sm text-slate-500">No photos.</p>}
+              {p.photos.length ? p.photos.map((ph) => <PhotoTile key={ph.id} photo={ph} className="h-28 w-full rounded-lg" />) : <p className="text-sm text-slate-500">No photos yet. Students see &quot;Photos uploading soon&quot;.</p>}
             </div>
             <p className="mt-4 whitespace-pre-line text-sm text-slate-700">{p.description || "No description."}</p>
             <dl className="mt-4 grid gap-2 text-sm sm:grid-cols-2">

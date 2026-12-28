@@ -226,7 +226,6 @@ export async function submitForReview(id: string): Promise<FormState> {
     !p.contact && "contact details and costs",
     !p.pin_set && "the map pin",
     !p.rooms.length && "at least one bodim unit with a price range and size",
-    p.photos.length < 3 && "at least 3 photos",
   ].filter(Boolean);
   if (missing.length) return { message: `Please add ${missing.join(", ")}.` };
   const isAdmin = user.role === "admin";

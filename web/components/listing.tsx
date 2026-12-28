@@ -73,7 +73,7 @@ export function StatusBadge({ status }: { status: ListingStatus }) {
 }
 
 // ---------- Photos ----------
-/** Uploaded photo, or a coloured placeholder tile when there is none. */
+/** Uploaded photo, or a placeholder tile saying photos are on the way. */
 export function PhotoTile({ photo, className, label = true, eager = false }: { photo: Photo | null; className?: string; label?: boolean; eager?: boolean }) {
   if (photo?.src) {
     // eslint-disable-next-line @next/next/no-img-element -- already compressed in the browser (guide 10.6)
@@ -83,11 +83,17 @@ export function PhotoTile({ photo, className, label = true, eager = false }: { p
   return (
     <div
       role="img"
-      aria-label={photo?.caption ?? "No photo yet"}
+      aria-label={photo?.caption ?? "Photos uploading soon"}
       className={cn("relative flex items-end overflow-hidden", className)}
       style={{ background: `linear-gradient(135deg, hsl(${hue} 45% 78%), hsl(${(hue + 40) % 360} 40% 62%))` }}
     >
-      <Icon name={photo ? "home" : "camera"} className="absolute left-1/2 top-1/2 size-10 -translate-x-1/2 -translate-y-1/2 text-white/70" />
+      {photo ? (
+        <Icon name="home" className="absolute left-1/2 top-1/2 size-10 -translate-x-1/2 -translate-y-1/2 text-white/70" />
+      ) : (
+        <span className="absolute inset-0 flex flex-col items-center justify-center gap-1 p-2 text-center text-sm font-medium text-slate-800">
+          <Icon name="camera" className="size-8" /> Photos uploading soon
+        </span>
+      )}
       {label && photo && <span className="m-2 rounded bg-black/35 px-1.5 py-0.5 text-[11px] font-medium text-white">{photo.caption}</span>}
     </div>
   );
