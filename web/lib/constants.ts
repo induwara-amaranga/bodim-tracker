@@ -1,6 +1,8 @@
 import type { LatLng } from "./types";
 
 export const SITE_NAME = "Bodim Tracker";
+/** Owners confirm each bodim unit at least this often; after that it's marked "Not updated since" (SQL: freshness). */
+export const CONFIRM_DAYS = 60;
 /** Public contact details: footer, privacy, terms, structured data and llms.txt. */
 export const CONTACT = { email: "info@bodimtracker.southsft.com", phone: "076 053 7926", phoneIntl: "+94760537926" } as const;
 export const UNIVERSITY = { name: "University of Peradeniya", short: "UoP" } as const;
@@ -37,6 +39,25 @@ export const FACILITY_KEYS = Object.keys(FACILITIES) as [FacilityKey, ...Facilit
 
 export const GENDER_LABEL = { male: "Boys", female: "Girls", mixed: "Mixed" } as const;
 export const ROOM_TYPE_LABEL = { single: "Single", shared: "Shared" } as const;
+/** Kinds of bodim unit. Limits match the checks on public.rooms. */
+export const UNIT_TYPE_LABEL = { house: "Whole house", floor: "Floor", annex: "Annex", room: "Room", other: "Other" } as const;
+export type UnitType = keyof typeof UNIT_TYPE_LABEL;
+export const UNIT_TYPES = Object.keys(UNIT_TYPE_LABEL) as [UnitType, ...UnitType[]];
+export const unitLimits = (t: UnitType) => (t === "room" ? { beds: 12, area: 1000 } : { beds: 60, area: 20_000 });
+export const unitLabel = (r: { unit_type: UnitType; room_type: "single" | "shared" }) =>
+  r.unit_type === "room" ? `${ROOM_TYPE_LABEL[r.room_type]} room` : r.unit_type === "other" ? "Other unit" : UNIT_TYPE_LABEL[r.unit_type];
+export const RENT_BASIS_LABEL = { person: "per person", unit: "for the whole unit" } as const;
+export type RentBasis = keyof typeof RENT_BASIS_LABEL;
+export const RENT_BASES = Object.keys(RENT_BASIS_LABEL) as [RentBasis, ...RentBasis[]];
+/** Highest monthly price the database accepts. */
+export const maxRent = (b: RentBasis) => (b === "unit" ? 2_000_000 : 200_000);
+export const SANITARY_LABEL = {
+  attached: "Attached bathroom",
+  separate: "Private bathroom, not attached",
+  shared: "Shared bathroom",
+} as const;
+export type SanitaryType = keyof typeof SANITARY_LABEL;
+export const SANITARY_TYPES = Object.keys(SANITARY_LABEL) as [SanitaryType, ...SanitaryType[]];
 export const BILL_LABEL = { included: "Included", separate: "Paid separately", fixed: "Fixed monthly charge" } as const;
 export const REPORT_REASON_LABEL = {
   not_available: "No longer available",

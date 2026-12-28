@@ -11,7 +11,7 @@ import { STEPS, type Step } from "../wizard";
 import {
   contactStep, detailsStep, facilitiesStep, fieldErrors, formToObject, locationStep, roomSchema, type FormState,
 } from "../schemas";
-import { CAMPUS } from "../constants";
+import { CAMPUS, maxRent, unitLimits } from "../constants";
 import type { RoomStatus } from "../types";
 
 // ---------- helpers ----------
@@ -141,16 +141,22 @@ export async function saveFacilities(id: string, _: FormState, fd: FormData): Pr
   return {};
 }
 
-/** Add (roomId = null) or edit a room. Any room change bumps last_confirmed_at (SQL trigger). */
+/** Add (roomId = null) or edit a bodim unit. Any unit change bumps last_confirmed_at (SQL trigger). */
 export async function saveRoom(id: string, roomId: string | null, _: FormState, fd: FormData): Promise<FormState> {
   const { supabase, p } = await managed(id);
   const parsed = roomSchema.safeParse(formToObject(fd));
   if (!parsed.success) return fieldErrors(parsed.error);
-  const data = { ...parsed.data, rent_note: parsed.data.rent_note ?? null };
+  const data = {
+    ...parsed.data,
+    rent_note: parsed.data.rent_note ?? null,
+    sanitary_note: parsed.data.sanitary_note ?? null,
+    special_notice: parsed.data.special_notice ?? null,
+    attached_bath: parsed.data.sanitary === "attached", // older column, kept in step
+  };
   let status: RoomStatus = data.vacant_beds === 0 ? "occupied" : "available";
   if (roomId) {
     const old = p.rooms.find((x) => x.id === roomId);
-    if (!old) return { message: "Room not found" };
+    if (!old) return { message: "Bodim unit not found" };
     if (old.status === "reserved" && data.vacant_beds > 0) status = "reserved";
     const { error } = await supabase.from("rooms").update({ ...data, status }).eq("id", roomId);
     if (error) return { message: error.message };
@@ -159,7 +165,7 @@ export async function saveRoom(id: string, roomId: string | null, _: FormState, 
     if (error) return { message: error.message };
   }
   done();
-  return { ok: true, message: roomId ? "Room updated." : "Room added." };
+  return { ok: true, message: roomId ? "Bodim unit updated." : "Bodim unit added." };
 }
 
 export async function deleteRoom(id: string, roomId: string) {
@@ -219,7 +225,7 @@ export async function submitForReview(id: string): Promise<FormState> {
   const missing = [
     !p.contact && "contact details and costs",
     !p.pin_set && "the map pin",
-    !p.rooms.length && "at least one room with a price range and size",
+    !p.rooms.length && "at least one bodim unit with a price range and size",
     p.photos.length < 3 && "at least 3 photos",
   ].filter(Boolean);
   if (missing.length) return { message: `Please add ${missing.join(", ")}.` };
@@ -259,24 +265,48 @@ export async function setRoomStatus(roomId: string, status: RoomStatus) {
   done();
 }
 
-export async function updateRoomPrice(roomId: string, _: FormState, fd: FormData): Promise<FormState> {
-  const { supabase } = await roomOf(roomId);
+/** Capacity, available places, floor area and price of one bodim unit. */
+export async function updateUnitBasics(roomId: string, _: FormState, fd: FormData): Promise<FormState> {
+  const { supabase, r } = await roomOf(roomId);
+  const maxPrice = maxRent(r.rent_basis ?? "person");
+  const limits = unitLimits(r.unit_type ?? "room");
+  const price = z.coerce.number().int().min(1000, "Enter a price").max(maxPrice, "That price is too high");
   const parsed = z.object({
-    rent_min: z.coerce.number().int().min(1000, "Enter a price").max(200_000),
-    rent_max: z.coerce.number().int().min(1000, "Enter a price").max(200_000),
+    total_beds: z.coerce.number().int().min(1, "At least 1 person").max(limits.beds, `At most ${limits.beds} people`),
+    vacant_beds: z.coerce.number().int().min(0),
+    floor_area_sqft: z.coerce.number().int().min(30, "Enter the size in sq ft").max(limits.area, `At most ${limits.area} sq ft`),
+    rent_min: price,
+    rent_max: price,
     rent_note: z.string().trim().max(120).optional(),
-  }).refine((v) => v.rent_max >= v.rent_min, { path: ["rent_max"], message: "Max must be at least min" }).safeParse(formToObject(fd));
+  })
+    .refine((v) => v.rent_max >= v.rent_min, { path: ["rent_max"], message: "Max must be at least min" })
+    .refine((v) => v.vacant_beds <= v.total_beds, { path: ["vacant_beds"], message: "More than the capacity" })
+    .safeParse(formToObject(fd));
   if (!parsed.success) return fieldErrors(parsed.error);
-  const { error } = await supabase.from("rooms").update({ ...parsed.data, rent_note: parsed.data.rent_note || null }).eq("id", roomId);
+  const v = parsed.data;
+  const status: RoomStatus = v.vacant_beds === 0 ? "occupied" : r.status === "reserved" ? "reserved" : "available";
+  // A single room that now holds more people is a shared one.
+  const room_type = v.total_beds > 1 ? "shared" : r.room_type;
+  const { error } = await supabase.from("rooms").update({ ...v, rent_note: v.rent_note || null, status, room_type }).eq("id", roomId);
   if (error) return { message: error.message };
   done();
-  return { ok: true, message: "Price updated." };
+  return { ok: true, message: "Bodim unit updated." };
 }
 
 export async function confirmStillAccurate(id: string) {
   const { supabase } = await managed(id);
+  await supabase.from("rooms").update({ confirmed_at: nowIso() }).eq("property_id", id); // every unit
   await supabase.from("properties").update({ last_confirmed_at: nowIso(), reminder_sent_at: null }).eq("id", id);
   done();
+}
+
+/** "No changes" on one bodim unit. SQL sets the time and refreshes the listing's own date too. */
+export async function confirmUnit(roomId: string): Promise<FormState> {
+  const { supabase } = await roomOf(roomId);
+  const { data, error } = await supabase.from("rooms").update({ confirmed_at: nowIso() }).eq("id", roomId).select("id");
+  if (error || !data?.length) return { message: "Couldn't save. Please try again." };
+  done();
+  return { ok: true };
 }
 
 export async function setEnquiryStatus(enquiryId: string, status: "new" | "replied" | "closed") {

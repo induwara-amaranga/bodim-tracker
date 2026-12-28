@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { AREAS, FACILITY_KEYS } from "./constants";
+import { AREAS, FACILITY_KEYS, maxRent, RENT_BASES, SANITARY_TYPES, UNIT_TYPES, unitLimits } from "./constants";
 import { normalisePhone } from "./format";
 
 const PHONE_MSG = "Enter a Sri Lankan mobile number, e.g. 0771234567";
@@ -42,18 +42,31 @@ export const facilitiesStep = z.object({
 
 export const roomSchema = z
   .object({
-    label: z.string().trim().min(1, "Name the room, e.g. Room A").max(40),
+    label: z.string().trim().min(1, "Name the unit, e.g. Room A or Upstairs floor").max(40),
+    unit_type: z.enum(UNIT_TYPES, { message: "What kind of unit is it?" }),
     room_type: z.enum(["single", "shared"], { message: "Single or shared?" }),
-    total_beds: z.coerce.number().int().min(1).max(12),
+    total_beds: z.coerce.number().int().min(1),
     vacant_beds: z.coerce.number().int().min(0),
-    floor_area_sqft: z.coerce.number({ message: "Enter the room size" }).int().min(30, "Enter the room size in sq ft").max(1000),
-    rent_min: z.coerce.number({ message: "Enter the monthly price" }).int().min(1000, "Enter the monthly price").max(200_000),
-    rent_max: z.coerce.number({ message: "Enter the maximum price" }).int().min(1000).max(200_000),
+    floor_area_sqft: z.coerce.number({ message: "Enter the size" }).int().min(30, "Enter the size in sq ft"),
+    rent_basis: z.enum(RENT_BASES, { message: "Per person or whole unit?" }),
+    rent_min: z.coerce.number({ message: "Enter the monthly price" }).int().min(1000, "Enter the monthly price"),
+    rent_max: z.coerce.number({ message: "Enter the maximum price" }).int().min(1000, "Enter the maximum price"),
     rent_note: optText(120),
-    attached_bath: checkbox,
+    sanitary: z.enum(SANITARY_TYPES, { message: "Choose the sanitary facilities" }),
+    sanitary_note: optText(120),
+    food_included: checkbox,
+    water_included: checkbox,
+    electricity_included: checkbox,
+    special_notice: optText(500),
     available_from: z.string().date("Pick a date"),
   })
-  .refine((r) => r.vacant_beds <= r.total_beds, { path: ["vacant_beds"], message: "More free beds than beds" })
+  .superRefine((r, ctx) => {
+    const max = unitLimits(r.unit_type);
+    if (r.total_beds > max.beds) ctx.addIssue({ code: "custom", path: ["total_beds"], message: `At most ${max.beds} beds` });
+    if (r.floor_area_sqft > max.area) ctx.addIssue({ code: "custom", path: ["floor_area_sqft"], message: `At most ${max.area} sq ft` });
+  })
+  .refine((r) => r.rent_max <= maxRent(r.rent_basis), { path: ["rent_max"], message: "That price is too high" })
+  .refine((r) => r.vacant_beds <= r.total_beds, { path: ["vacant_beds"], message: "More than the capacity" })
   .refine((r) => r.room_type === "shared" || r.total_beds === 1, { path: ["total_beds"], message: "A single room has 1 bed" })
   .refine((r) => r.rent_max >= r.rent_min, { path: ["rent_max"], message: "Maximum must be at least the minimum" });
 

@@ -19,8 +19,8 @@ export function navFor(role?: Role): NavLink[] {
   const links: NavLink[] = [{ href: "/search", label: "Find a boarding", icon: "search" }];
   if (role === "student") links.push({ href: "/me/enquiries", label: "My enquiries", icon: "chat" }, { href: "/me/reviews", label: "My reviews", icon: "star" });
   if (role === "owner") links.push(
-    { href: "/owner", label: "My boardings", icon: "dashboard" },
-    { href: "/owner/listings/new", label: "Add a boarding", icon: "plus" },
+    { href: "/owner", label: "My housing units", icon: "dashboard" },
+    { href: "/owner/listings/new", label: "Add a housing unit", icon: "plus" },
     { href: "/owner/enquiries", label: "Enquiries", icon: "inbox" },
     { href: "/owner/reviews", label: "Reviews", icon: "star" },
   );

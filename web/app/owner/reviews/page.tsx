@@ -16,7 +16,7 @@ export default async function OwnerReviews() {
       <PageHeader
         title="Reviews of your boardings"
         description="You can post one public reply to each review. You can't delete reviews, but you can ask the admin to check one."
-        back={{ href: "/owner", label: "My boardings" }}
+        back={{ href: "/owner", label: "My housing units" }}
       />
       <Card className="px-5">
         {list.length === 0 ? (

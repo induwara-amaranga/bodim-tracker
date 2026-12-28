@@ -32,7 +32,7 @@ export default async function AdminReviews() {
                   {r.flagged_at ? <Badge tone="red" icon="flag">Flagged by owner</Badge> : <Badge tone="amber">New</Badge>}
                   <Stars value={r.rating} />
                   <span className="font-medium">{r.display_name}</span>
-                  <span className="text-slate-500">on <Link href={`/listing/${r.property_id}`} className="text-brand-700 hover:underline">{r.property_title}</Link> · {timeAgo(r.created_at)} · stayed {r.stay_period}</span>
+                  <span className="text-slate-500">on <Link href={`/listing/${r.property_id}`} className="text-brand-700 hover:underline">{r.property_title}</Link> ({r.unit_label ?? "whole boarding"}) · {timeAgo(r.created_at)} · stayed {r.stay_period}</span>
                 </div>
                 <p className="mt-2 whitespace-pre-line text-slate-800">{r.body}</p>
                 {r.flag_reason && <p className="mt-2 rounded-lg bg-red-50 p-2 text-sm text-red-800"><strong>Owner says:</strong> {r.flag_reason}</p>}

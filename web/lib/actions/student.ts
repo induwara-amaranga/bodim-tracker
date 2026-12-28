@@ -57,8 +57,8 @@ const shortName = (n?: string | null) => {
   return first ? `${first}${last ? ` ${last[0]}.` : ""}` : "Student";
 };
 
-/** Create or edit (same row) a review. Every save goes back to moderation (SQL: guard_review). */
-export async function submitReview(propertyId: string, _: FormState, fd: FormData): Promise<FormState> {
+/** Create or edit (same row) a review of one bodim unit, or of the whole housing unit (roomId = null). Every save goes back to moderation (SQL: guard_review). */
+export async function submitReview(propertyId: string, roomId: string | null, _: FormState, fd: FormData): Promise<FormState> {
   const user = await currentUser();
   if (!user) return { message: "Sign in as a student to review." };
   if (user.role !== "student") return { message: "Only student accounts can review boardings." };
@@ -66,22 +66,25 @@ export async function submitReview(propertyId: string, _: FormState, fd: FormDat
   if (!parsed.success) return fieldErrors(parsed.error);
   const supabase = await supabaseServer();
 
-  const { count } = await supabase.from("reviews").select("id", { count: "exact", head: true })
-    .eq("student_id", user.id).neq("property_id", propertyId).gte("updated_at", hoursAgo(24));
+  const own = supabase.from("reviews").select("id").eq("student_id", user.id).eq("property_id", propertyId);
+  const { data: existing } = await (roomId ? own.eq("room_id", roomId) : own.is("room_id", null).is("unit_label", null)).maybeSingle();
+
+  let recent = supabase.from("reviews").select("id", { count: "exact", head: true }).eq("student_id", user.id).gte("updated_at", hoursAgo(24));
+  if (existing) recent = recent.neq("id", existing.id);
+  const { count } = await recent;
   if ((count ?? 0) >= 3) return { message: "You can post up to 3 reviews a day." };
 
   const { anonymous, ...fields } = parsed.data;
-  const { error } = await supabase.from("reviews").upsert(
-    {
-      cleanliness: null, value_for_money: null, landlord: null, safety: null, // cleared sub-ratings
-      ...fields,
-      property_id: propertyId,
-      student_id: user.id,
-      display_name: anonymous ? "Peradeniya student" : shortName(user.full_name),
-    },
-    { onConflict: "property_id,student_id" },
-  );
+  const row = {
+    cleanliness: null, value_for_money: null, landlord: null, safety: null, // cleared sub-ratings
+    ...fields,
+    display_name: anonymous ? "Peradeniya student" : shortName(user.full_name),
+  };
+  const { error } = existing
+    ? await supabase.from("reviews").update(row).eq("id", existing.id)
+    : await supabase.from("reviews").insert({ ...row, property_id: propertyId, room_id: roomId, student_id: user.id });
   if (error) {
+    if (error.code === "23505") return { message: "You've already reviewed this. Refresh the page to edit your review." };
     return { message: error.code === "42501" ? "You can't review this boarding (only students, only live listings, never your own)." : error.message };
   }
   await notifyAdminNewReview(propertyId).catch(() => {});

@@ -25,9 +25,9 @@ export function WizardShell({ p, step, title, children }: { p?: Property; step: 
     <div className="grid gap-6 md:grid-cols-[220px_1fr]">
       <nav aria-label="Listing steps">
         <Link href="/owner" className="mb-3 inline-flex items-center gap-1 text-sm text-slate-500 hover:text-slate-800">
-          <Icon name="arrowLeft" className="size-4" /> My boardings
+          <Icon name="arrowLeft" className="size-4" /> My housing units
         </Link>
-        <p className="mb-2 truncate text-sm font-semibold text-slate-900">{p?.title ?? "New boarding"}</p>
+        <p className="mb-2 truncate text-sm font-semibold text-slate-900">{p?.title ?? "New housing unit"}</p>
         <ol className="flex gap-1 overflow-x-auto md:flex-col">
           {STEPS.map((s, i) => {
             const done = stepDone(p, s);

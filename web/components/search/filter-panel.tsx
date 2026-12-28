@@ -98,7 +98,7 @@ export function FilterPanel({ initial, activeCount }: { initial: SearchQuery; ac
           className="flex-1 overflow-y-auto px-4 py-4"
           onSubmit={(e) => { e.preventDefault(); apply(); }}
         >
-          <Group title="Price per person / month" hint="Rooms whose price range overlaps yours">
+          <Group title="Price per person / month" hint="Whole-unit prices are divided by the number of beds">
             <div className="flex items-center gap-2">
               <Input type="number" inputMode="numeric" min={0} step={500} placeholder="Min Rs." aria-label="Minimum rent"
                 defaultValue={q.min_rent ?? ""} onChange={(e) => set("min_rent", num(e.target.value))} />

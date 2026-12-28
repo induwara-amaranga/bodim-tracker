@@ -38,6 +38,9 @@ export function toRoom(r: Row): Room {
     id: r.id, label: r.label, room_type: r.room_type, total_beds: r.total_beds, vacant_beds: r.vacant_beds,
     floor_area_sqft: r.floor_area_sqft, rent_min: r.rent_min, rent_max: r.rent_max, rent_note: opt(r.rent_note),
     attached_bath: r.attached_bath, available_from: r.available_from, status: r.status,
+    unit_type: r.unit_type ?? "room", rent_basis: r.rent_basis ?? "person", sanitary: opt(r.sanitary), sanitary_note: opt(r.sanitary_note),
+    food_included: opt(r.food_included), water_included: opt(r.water_included), electricity_included: opt(r.electricity_included),
+    special_notice: opt(r.special_notice), confirmed_at: opt(r.confirmed_at),
   };
 }
 
@@ -93,7 +96,8 @@ export function toProperty(r: Row): Property {
 
 export function toReview(r: Row): Review {
   return {
-    id: r.id, property_id: r.property_id, student_id: r.student_id, display_name: r.display_name, rating: r.rating,
+    id: r.id, property_id: r.property_id, student_id: r.student_id, room_id: opt(r.room_id), unit_label: opt(r.unit_label),
+    display_name: r.display_name, rating: r.rating,
     cleanliness: opt(r.cleanliness), value_for_money: opt(r.value_for_money), landlord: opt(r.landlord), safety: opt(r.safety),
     body: r.body, stay_period: r.stay_period, status: r.status, rejection_reason: opt(r.rejection_reason),
     owner_reply: opt(r.owner_reply), owner_replied_at: opt(r.owner_replied_at),

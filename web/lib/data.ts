@@ -6,7 +6,7 @@ import { nearPoint, type SearchQuery } from "./search-params";
 import { supabaseServer } from "./supabase/server";
 import { PROPERTY_SELECT, PUBLIC_PROPERTY_SELECT, photoUrl, toEnquiry, toProfile, toProperty, toReport, toReview } from "./rows";
 import { daysSince } from "./format";
-import type { Area } from "./constants";
+import { unitLabel, type Area } from "./constants";
 import type { Profile, Property, Review, SearchRow } from "./types";
 
 const PAGE = 12;
@@ -85,11 +85,24 @@ async function runSearch(q: SearchQuery, limit: number) {
   };
 }
 
+/** Adds what kinds of unit are free, for the result cards. search_listings only knows single/shared. */
+async function withUnits<T extends { rows: SearchRow[] }>(res: T, q: SearchQuery): Promise<T> {
+  if (!res.rows.length) return res;
+  const supabase = await supabaseServer();
+  let query = supabase.from("rooms").select("property_id, unit_type, room_type")
+    .in("property_id", res.rows.map((r) => r.id)).eq("status", "available").gte("vacant_beds", q.beds);
+  if (q.room_type) query = query.eq("room_type", q.room_type);
+  const { data } = await query; // on error the cards fall back to room_types
+  const labels = new Map<string, Set<string>>();
+  for (const u of data ?? []) labels.set(u.property_id, (labels.get(u.property_id) ?? new Set()).add(unitLabel(u)));
+  return { ...res, rows: res.rows.map((r) => ({ ...r, unit_labels: [...(labels.get(r.id) ?? [])].sort() })) };
+}
+
 /** Every match (up to 50), for the map view. */
-export const searchAll = async (q: SearchQuery) => (await runSearch(q, MAX_ROWS)).rows;
+export const searchAll = async (q: SearchQuery) => (await withUnits(await runSearch(q, MAX_ROWS), q)).rows;
 
 /** List view: 12 per "page", where page N shows the first N×12. */
-export const searchListings = (q: SearchQuery) => runSearch(q, Math.min(PAGE * q.page, MAX_ROWS));
+export const searchListings = async (q: SearchQuery) => withUnits(await runSearch(q, Math.min(PAGE * q.page, MAX_ROWS)), q);
 
 /** When nothing matches: which single filter, removed, brings back the most results? */
 export async function loosenSuggestion(q: SearchQuery, candidates: { label: string; remove: Partial<SearchQuery> }[]) {
@@ -129,22 +142,24 @@ export async function approvedReviews(propertyId: string): Promise<Review[]> {
   return (rows ?? []).map(toReview);
 }
 
-export async function myReview(propertyId: string, studentId: string) {
+/** This student's reviews of the housing unit and its bodim units. */
+export async function myReviews(propertyId: string, studentId: string) {
   const supabase = await supabaseServer();
-  const { data } = await supabase.from("reviews").select("*").eq("property_id", propertyId).eq("student_id", studentId).maybeSingle();
-  return data ? toReview(data) : undefined;
+  const { data } = await supabase.from("reviews").select("*").eq("property_id", propertyId).eq("student_id", studentId);
+  return (data ?? []).map(toReview);
 }
 
 export async function featuredListings(n = 3) {
-  return (await runSearch({ beds: 1, areas: [], f: [], sort: "fresh", page: 1, view: "list" }, n)).rows;
+  const q: SearchQuery = { beds: 1, areas: [], f: [], sort: "fresh", page: 1, view: "list" };
+  return (await withUnits(await runSearch(q, n), q)).rows;
 }
 
-/** Every listing search engines should know about: approved and confirmed in the last 30 days. */
+/** Every listing search engines should know about: all approved ones. */
 export async function liveListingIndex() {
   const supabase = await supabaseServer();
   const rows = check(
     await supabase.from("properties").select("id, area, gender_policy, last_confirmed_at")
-      .eq("status", "approved").gt("last_confirmed_at", isoAgo(30)).order("last_confirmed_at", { ascending: false }),
+      .eq("status", "approved").order("last_confirmed_at", { ascending: false }),
   );
   return (rows ?? []) as { id: string; area: Area; gender_policy: Property["gender_policy"]; last_confirmed_at: string }[];
 }
@@ -152,7 +167,7 @@ export async function liveListingIndex() {
 export async function siteStats() {
   const supabase = await supabaseServer();
   const [live, reviews] = await Promise.all([
-    supabase.from("properties").select("id, area, rooms(vacant_beds, status)").eq("status", "approved").gt("last_confirmed_at", isoAgo(30)),
+    supabase.from("properties").select("id, area, rooms(vacant_beds, status)").eq("status", "approved"),
     supabase.from("reviews").select("id", { count: "exact", head: true }).eq("status", "approved"),
   ]);
   const props = (live.data ?? []) as { area: Area; rooms: { vacant_beds: number; status: string }[] }[];

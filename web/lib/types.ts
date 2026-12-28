@@ -1,6 +1,6 @@
 // Domain types. They mirror the Supabase schema (supabase/migrations); lib/rows.ts maps rows to them.
 import type { Area } from "./constants";
-import type { FacilityKey } from "./constants";
+import type { FacilityKey, RentBasis, SanitaryType, UnitType } from "./constants";
 
 export type Role = "student" | "owner" | "admin";
 export type Gender = "male" | "female" | "mixed";
@@ -26,17 +26,31 @@ export type Profile = {
   created_at: string;
 };
 
+/** One bodim unit of a housing unit (Property): a whole house, a floor, a room… Stored in the `rooms` table. */
 export type Room = {
   id: string;
   label: string;
+  unit_type: UnitType;
+  /** For anything bigger than a room this only says whether it has one bed or more. */
   room_type: RoomType;
   total_beds: number;
   vacant_beds: number;
   floor_area_sqft: number;
+  /** What rent_min and rent_max cover: one person, or the whole unit. */
+  rent_basis: RentBasis;
   rent_min: number;
   rent_max: number;
   rent_note?: string;
   attached_bath: boolean;
+  // undefined = the owner hasn't said yet
+  sanitary?: SanitaryType;
+  sanitary_note?: string;
+  food_included?: boolean;
+  water_included?: boolean;
+  electricity_included?: boolean;
+  special_notice?: string;
+  /** Last change, or "No changes" tap, by the owner. */
+  confirmed_at?: string;
   available_from: string; // yyyy-mm-dd
   status: RoomStatus;
 };
@@ -89,6 +103,10 @@ export type Review = {
   id: string;
   property_id: string;
   student_id: string;
+  /** The bodim unit reviewed. No room_id and no unit_label = the whole housing unit. */
+  room_id?: string;
+  /** Kept after the owner deletes the unit. */
+  unit_label?: string;
   display_name: string;
   rating: number;
   cleanliness?: number;
@@ -143,6 +161,8 @@ export type SearchRow = {
   max_rent: number;
   vacant_beds: number;
   room_types: RoomType[];
+  /** "Whole house", "Shared room"… of the units with free beds. */
+  unit_labels?: string[];
   min_area_sqft: number;
   max_area_sqft: number;
   capacity: number;

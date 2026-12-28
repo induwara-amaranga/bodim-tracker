@@ -29,7 +29,7 @@ export default function TermsPage() {
           "List only boardings you own or have permission to let.",
           "You are responsible for keeping prices, room details and free beds accurate.",
           "Use only photos you have the right to use, taken at the boarding and without people in them. You allow us to show your listing and photos on the site and in link previews.",
-          "Listings not confirmed for 30 days are hidden from search.",
+          "Listings not confirmed for 60 days stay visible, marked with the date they were last updated.",
           "We may remove or suspend a listing that is misleading or reported with good reason.",
         ] },
         { heading: "Students", items: [
@@ -41,7 +41,7 @@ export default function TermsPage() {
           "It doesn't guarantee the condition of the rooms. Always visit before paying.",
         ] },
         { heading: "Review guidelines", items: [
-          "Only student accounts can review. One review per student per boarding.",
+          "Only student accounts can review. One review per student for each bodim unit (room, floor or house), and one for the boarding as a whole.",
           "Review only places you've stayed in. Don't review your own boarding, or take payment for a review.",
           "Every review is checked before it's published. Editing a review sends it for checking again.",
           "We reject personal attacks, names or phone numbers of individuals, hate speech and content that isn't about the stay. We don't reject a review for being negative.",

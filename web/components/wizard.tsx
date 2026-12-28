@@ -6,12 +6,12 @@ import {
 } from "@/lib/actions/owner";
 import { compressImage } from "@/lib/compress";
 import { supabaseBrowser } from "@/lib/supabase/client";
-import { AREAS, CAMPUS, FACILITIES, FACILITY_KEYS } from "@/lib/constants";
-import { cn, displayPhone, priceRange } from "@/lib/format";
+import { AREAS, CAMPUS, FACILITIES, FACILITY_KEYS, maxRent, RENT_BASES, RENT_BASIS_LABEL, SANITARY_LABEL, SANITARY_TYPES, UNIT_TYPE_LABEL, UNIT_TYPES, unitLabel, unitLimits, type RentBasis, type UnitType } from "@/lib/constants";
+import { cn, displayPhone, lkr, priceRange } from "@/lib/format";
 import type { LatLng, Property, Room } from "@/lib/types";
 import { ActionForm, Field, FieldError, Spinner, SubmitButton } from "./forms";
 import { Icon } from "./icons";
-import { PhotoTile } from "./listing";
+import { PhotoTile, UnitFeatures } from "./listing";
 import { PinPicker } from "./map/lazy";
 import { Button, Card, Input, Label, Notice, Select, Textarea } from "./ui";
 
@@ -34,7 +34,7 @@ function Choice({ name, options, defaultValue }: { name: string; options: { valu
 export function DetailsForm({ p }: { p?: Property }) {
   return (
     <ActionForm action={p ? saveDetails.bind(null, p.id) : createListing} className="space-y-5">
-      <Field name="title" label="Boarding name" hint="e.g. Lakeview Boarding House">
+      <Field name="title" label="Housing unit name" hint="The house or building, e.g. Lakeview Boarding House">
         <Input id="title" name="title" defaultValue={p?.title} maxLength={80} />
       </Field>
       <Field name="area" label="Area">
@@ -79,7 +79,7 @@ export function ContactForm({ p }: { p: Property }) {
       </section>
       <section className="space-y-4 border-t border-slate-100 pt-5">
         <h3 className="font-semibold text-slate-900">Costs</h3>
-        <p className="-mt-2 text-sm text-slate-500">You&apos;ll add the monthly price range for each room in the Rooms step.</p>
+        <p className="-mt-2 text-sm text-slate-500">You&apos;ll add the monthly price range for each bodim unit in the Bodim units step, and say there if food, water or electricity is included.</p>
         <div className="grid gap-4 sm:grid-cols-2">
           <Field name="advance_amount" label="Advance (Rs.)" hint="0 if you don't take an advance">
             <Input id="advance_amount" name="advance_amount" type="number" min={0} step={1000} defaultValue={p.advance_amount || ""} />
@@ -172,10 +172,25 @@ export function FacilitiesForm({ p }: { p: Property }) {
   );
 }
 
-// ---------- Step 5: rooms ----------
-function RoomForm({ propertyId, room, onDone }: { propertyId: string; room?: Room; onDone: () => void }) {
+// ---------- Step 5: bodim units ----------
+const UNIT_EXAMPLE: Record<UnitType, string> = {
+  house: "e.g. Main house", floor: "e.g. Upstairs floor", annex: "e.g. Back annex", room: "e.g. Room A (upstairs)", other: "e.g. Garage studio",
+};
+
+function RoomForm({ p, room, onDone }: { p: Property; room?: Room; onDone: () => void }) {
+  const [unit, setUnit] = useState<UnitType>(room?.unit_type ?? "room");
+  const isRoom = unit === "room";
+  const [basis, setBasis] = useState<RentBasis>(room?.rent_basis ?? "person");
+  const limits = unitLimits(unit);
+  // New units start from what the owner said about bills in the costs step.
+  const included = [
+    { name: "food_included", label: "Food included", on: room ? room.food_included : false },
+    { name: "water_included", label: "Water bill included", on: room ? room.water_included : !!p.contact && p.water === "included" },
+    { name: "electricity_included", label: "Electricity bill included", on: room ? room.electricity_included : !!p.contact && p.electricity === "included" },
+  ];
   const [type, setType] = useState<Room["room_type"]>(room?.room_type ?? "shared");
   const [beds, setBeds] = useState(room?.total_beds ?? 2);
+  const [vacant, setVacant] = useState<string | null>(room ? String(room.vacant_beds) : null); // null = same as beds
   const [area, setArea] = useState(room?.floor_area_sqft ? String(room.floor_area_sqft) : "");
   const [len, setLen] = useState("");
   const [wid, setWid] = useState("");
@@ -188,12 +203,23 @@ function RoomForm({ propertyId, room, onDone }: { propertyId: string; room?: Roo
   };
 
   return (
-    <ActionForm action={saveRoom.bind(null, propertyId, room?.id ?? null)} onSuccess={onDone} hideMessage className="space-y-4 rounded-xl border border-brand-200 bg-brand-50/40 p-4">
+    <ActionForm action={saveRoom.bind(null, p.id, room?.id ?? null)} onSuccess={onDone} hideMessage className="space-y-4 rounded-xl border border-brand-200 bg-brand-50/40 p-4">
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field name="label" label="Room name">
-          <Input id="label" name="label" placeholder="e.g. Room A (upstairs)" defaultValue={room?.label} />
+        <Field name="unit_type" label="Type of bodim unit">
+          <Select id="unit_type" name="unit_type" value={unit} onChange={(e) => {
+            const next = e.target.value as UnitType;
+            setUnit(next);
+            if (!room) setBasis(next === "room" ? "person" : "unit"); // the usual way; the owner can change it
+            if (next === "room" && type === "single") setBeds(1);
+          }}>
+            {UNIT_TYPES.map((t) => <option key={t} value={t}>{UNIT_TYPE_LABEL[t]}</option>)}
+          </Select>
         </Field>
-        <div>
+        <Field name="label" label="Name">
+          <Input id="label" name="label" placeholder={UNIT_EXAMPLE[unit]} maxLength={40} defaultValue={room?.label} />
+        </Field>
+        {!isRoom && <input type="hidden" name="room_type" value={beds === 1 ? "single" : "shared"} />}
+        {isRoom && <div>
           <Label>Single or shared?</Label>
           <div className="flex gap-2">
             {(["single", "shared"] as const).map((t) => (
@@ -203,61 +229,96 @@ function RoomForm({ propertyId, room, onDone }: { propertyId: string; room?: Roo
               </label>
             ))}
           </div>
-        </div>
+        </div>}
       </div>
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field name="total_beds" label="Beds in this room">
-          <Input id="total_beds" name="total_beds" type="number" min={1} max={12} value={beds} readOnly={type === "single"}
+        <Field name="total_beds" label="Capacity (people)" hint="How many people it holds, one bed each">
+          <Input id="total_beds" name="total_beds" type="number" min={1} max={limits.beds} value={beds} readOnly={isRoom && type === "single"}
             onChange={(e) => setBeds(Number(e.target.value))} />
         </Field>
-        <Field name="vacant_beds" label="Free beds now">
-          <Input id="vacant_beds" name="vacant_beds" type="number" min={0} max={beds} defaultValue={room?.vacant_beds ?? beds} />
+        <Field name="vacant_beds" label="Available places now" hint="How many more people can move in">
+          <Input id="vacant_beds" name="vacant_beds" type="number" min={0} max={beds} value={vacant ?? String(beds)} onChange={(e) => setVacant(e.target.value)} />
         </Field>
       </div>
       <div>
-        <Field name="floor_area_sqft" label="Room size (sq ft)">
+        <Field name="floor_area_sqft" label="Floor area (sq ft)">
           <div className="flex flex-wrap items-center gap-2">
-            <Input id="floor_area_sqft" name="floor_area_sqft" type="number" min={30} max={1000} value={area} onChange={(e) => setArea(e.target.value)} className="w-28" />
+            <Input id="floor_area_sqft" name="floor_area_sqft" type="number" min={30} max={limits.area} value={area} onChange={(e) => setArea(e.target.value)} className="w-28" />
             <span className="text-sm text-slate-500">or measure:</span>
-            <Input type="number" min={1} placeholder="length ft" aria-label="Room length in feet" value={len} onChange={(e) => { setLen(e.target.value); computeArea(e.target.value, wid); }} className="w-24" />
+            <Input type="number" min={1} placeholder="length ft" aria-label="Length in feet" value={len} onChange={(e) => { setLen(e.target.value); computeArea(e.target.value, wid); }} className="w-24" />
             <span className="text-slate-400">×</span>
-            <Input type="number" min={1} placeholder="width ft" aria-label="Room width in feet" value={wid} onChange={(e) => { setWid(e.target.value); computeArea(len, e.target.value); }} className="w-24" />
+            <Input type="number" min={1} placeholder="width ft" aria-label="Width in feet" value={wid} onChange={(e) => { setWid(e.target.value); computeArea(len, e.target.value); }} className="w-24" />
           </div>
         </Field>
       </div>
       <div>
         <div className="flex items-center justify-between">
-          <Label>Monthly price per person (Rs.)</Label>
+          <Label>Monthly price (Rs.)</Label>
           <label className="mb-1.5 flex items-center gap-1.5 text-xs text-slate-600">
             <input type="checkbox" checked={fixed} onChange={(e) => setFixed(e.target.checked)} className="accent-brand-600" /> Fixed price
           </label>
         </div>
+        <div className="mb-3 flex gap-2">
+          {RENT_BASES.map((b) => (
+            <label key={b} className={cn("flex flex-1 cursor-pointer items-center justify-center rounded-lg border bg-white px-3 py-2 text-sm font-medium", basis === b ? "border-brand-500 text-brand-800" : "border-slate-300 text-slate-600")}>
+              <input type="radio" name="rent_basis" value={b} checked={basis === b} onChange={() => setBasis(b)} className="sr-only" />
+              {RENT_BASIS_LABEL[b][0].toUpperCase() + RENT_BASIS_LABEL[b].slice(1)}
+            </label>
+          ))}
+        </div>
         <div className="grid gap-4 sm:grid-cols-2">
           <Field name="rent_min" label={<span className="text-xs text-slate-500">{fixed ? "Price" : "From"}</span>}>
-            <Input id="rent_min" name="rent_min" type="number" min={1000} step={500} value={min} onChange={(e) => setMin(e.target.value)} />
+            <Input id="rent_min" name="rent_min" type="number" min={1000} max={maxRent(basis)} step={500} value={min} onChange={(e) => setMin(e.target.value)} />
           </Field>
           {fixed ? (
             <input type="hidden" name="rent_max" value={min} />
           ) : (
             <Field name="rent_max" label={<span className="text-xs text-slate-500">Up to</span>}>
-              <Input id="rent_max" name="rent_max" type="number" min={1000} step={500} defaultValue={room?.rent_max} />
+              <Input id="rent_max" name="rent_max" type="number" min={1000} max={maxRent(basis)} step={500} defaultValue={room?.rent_max} />
             </Field>
           )}
         </div>
+        {Number(min) > 0 && beds > 1 && (
+          <p className="mt-1 text-xs text-slate-600">
+            {fixed ? "That's" : "That's from"}{" "}
+            {basis === "unit"
+              ? <>about <strong>{lkr(Number(min) / beds)}</strong> per person with all {beds} beds taken. Search uses this to compare prices.</>
+              : <><strong>{lkr(Number(min) * beds)}</strong> a month for all {beds} beds.</>}
+          </p>
+        )}
         <Field name="rent_note" label={<span className="text-xs text-slate-500">What changes the price?</span>} optional className="mt-2">
           <Input id="rent_note" name="rent_note" placeholder="e.g. Rs. 12,000 with meals, or window beds cost more" defaultValue={room?.rent_note} />
         </Field>
       </div>
+      <div>
+        <Label>Included in the price</Label>
+        <div className="grid gap-2 sm:grid-cols-3">
+          {included.map((x) => (
+            <label key={x.name} className="flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm has-[:checked]:border-brand-500">
+              <input type="checkbox" name={x.name} defaultChecked={x.on} className="size-4 accent-brand-600" /> {x.label}
+            </label>
+          ))}
+        </div>
+      </div>
       <div className="grid gap-4 sm:grid-cols-2">
+        <Field name="sanitary" label="Sanitary facilities">
+          <Select id="sanitary" name="sanitary" defaultValue={room?.sanitary ?? ""}>
+            <option value="" disabled>Choose one</option>
+            {SANITARY_TYPES.map((s) => <option key={s} value={s}>{SANITARY_LABEL[s]}</option>)}
+          </Select>
+        </Field>
+        <Field name="sanitary_note" label="Sanitary details" optional>
+          <Input id="sanitary_note" name="sanitary_note" maxLength={120} placeholder="e.g. 2 bathrooms, hot water" defaultValue={room?.sanitary_note} />
+        </Field>
         <Field name="available_from" label="Free beds available from">
           <Input id="available_from" name="available_from" type="date" defaultValue={room?.available_from ?? today()} />
         </Field>
-        <label className="flex items-center gap-2 self-end pb-2 text-sm text-slate-700">
-          <input type="checkbox" name="attached_bath" defaultChecked={room?.attached_bath} className="size-4 accent-brand-600" /> Attached bathroom
-        </label>
       </div>
+      <Field name="special_notice" label="Special notice" optional hint="Anything students should know about this unit. Shown publicly.">
+        <Textarea id="special_notice" name="special_notice" rows={3} maxLength={500} placeholder="e.g. Final-year students preferred. No cooking after 9 pm." defaultValue={room?.special_notice} />
+      </Field>
       <div className="flex gap-2">
-        <SubmitButton icon="check">{room ? "Save room" : "Add room"}</SubmitButton>
+        <SubmitButton icon="check">{room ? "Save bodim unit" : "Add bodim unit"}</SubmitButton>
         <Button variant="ghost" onClick={onDone}>Cancel</Button>
       </div>
     </ActionForm>
@@ -270,18 +331,19 @@ export function RoomsEditor({ p, next }: { p: Property; next: string }) {
   const capacity = p.rooms.reduce((a, r) => a + r.total_beds, 0);
   return (
     <div className="space-y-4">
-      <Notice tone="blue">Every room needs single or shared, beds, size and a price range. Students filter on all of these.</Notice>
+      <Notice tone="blue">Add each part you rent out: the whole house, a floor, an annex or a single room. Each one has its own beds, size, price and facilities. Add a bed to only one unit, so free beds aren&apos;t counted twice.</Notice>
       {p.rooms.map((r) =>
         editing === r.id ? (
-          <RoomForm key={r.id} propertyId={p.id} room={r} onDone={() => setEditing(null)} />
+          <RoomForm key={r.id} p={p} room={r} onDone={() => setEditing(null)} />
         ) : (
           <Card key={r.id} className="flex flex-wrap items-center justify-between gap-3 p-4">
-            <div>
+            <div className="min-w-0 sm:flex-1">
               <p className="font-medium text-slate-900">{r.label}</p>
               <p className="text-sm text-slate-600">
-                {r.room_type === "single" ? "Single" : "Shared"} · {r.total_beds} bed{r.total_beds === 1 ? "" : "s"} ({r.vacant_beds} free) · {r.floor_area_sqft} sq ft · {priceRange(r.rent_min, r.rent_max)}
+                {unitLabel(r)} · {r.total_beds} bed{r.total_beds === 1 ? "" : "s"} ({r.vacant_beds} free) · {r.floor_area_sqft} sq ft · {priceRange(r.rent_min, r.rent_max)} {RENT_BASIS_LABEL[r.rent_basis]}
               </p>
               {r.rent_note && <p className="text-xs text-slate-500">{r.rent_note}</p>}
+              <UnitFeatures unit={r} className="mt-2" />
             </div>
             <div className="flex gap-1">
               <Button size="sm" variant="secondary" onClick={() => setEditing(r.id)}><Icon name="edit" className="size-4" /> Edit</Button>
@@ -293,12 +355,12 @@ export function RoomsEditor({ p, next }: { p: Property; next: string }) {
         ),
       )}
       {editing === "new" ? (
-        <RoomForm propertyId={p.id} onDone={() => setEditing(null)} />
+        <RoomForm p={p} onDone={() => setEditing(null)} />
       ) : (
-        <Button variant="secondary" onClick={() => setEditing("new")}><Icon name="plus" className="size-4" /> Add a room</Button>
+        <Button variant="secondary" onClick={() => setEditing("new")}><Icon name="plus" className="size-4" /> Add a bodim unit</Button>
       )}
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4">
-        <p className="text-sm text-slate-600"><Icon name="users" className="mr-1 inline size-4" /> This boarding holds <strong>{capacity}</strong> people in {p.rooms.length} room{p.rooms.length === 1 ? "" : "s"}.</p>
+        <p className="text-sm text-slate-600"><Icon name="users" className="mr-1 inline size-4" /> This housing unit holds <strong>{capacity}</strong> people in {p.rooms.length} bodim unit{p.rooms.length === 1 ? "" : "s"}.</p>
         <a href={next} className={cn("inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium", p.rooms.length ? "bg-brand-600 text-white hover:bg-brand-700" : "pointer-events-none bg-slate-200 text-slate-400")} aria-disabled={!p.rooms.length}>
           Continue <Icon name="arrowRight" className="size-4" />
         </a>

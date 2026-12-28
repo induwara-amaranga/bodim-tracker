@@ -6,7 +6,7 @@ export const STEP_LABEL: Record<Step, string> = {
   contact: "Contact & costs",
   location: "Location",
   facilities: "Facilities & rules",
-  rooms: "Rooms & prices",
+  rooms: "Bodim units & prices",
   photos: "Photos",
   submit: "Check & submit",
 };

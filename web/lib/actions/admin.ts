@@ -73,6 +73,7 @@ export async function moderateReview(reviewId: string, _: FormState, fd: FormDat
 /** For admin-managed listings: you phoned the owner and the details are still right. */
 export async function confirmByPhone(id: string) {
   const supabase = await admin();
+  await supabase.from("rooms").update({ confirmed_at: nowIso() }).eq("property_id", id); // every unit
   await supabase.from("properties").update({ last_confirmed_at: nowIso(), reminder_sent_at: null }).eq("id", id);
   done();
 }
@@ -90,11 +91,15 @@ export async function resolveReport(id: string) {
 export async function confirmByToken(token: string) {
   const id = readConfirmToken(token);
   if (!id) redirect(`/confirm/${token}`);
-  await supabaseAdmin()
+  const db = supabaseAdmin();
+  const { data } = await db
     .from("properties")
     .update({ last_confirmed_at: nowIso(), reminder_sent_at: null })
     .eq("id", id)
-    .eq("status", "approved");
+    .eq("status", "approved")
+    .select("id")
+    .maybeSingle();
+  if (data) await db.from("rooms").update({ confirmed_at: nowIso() }).eq("property_id", id); // every unit
   done();
   redirect(`/confirm/${token}?done=1`);
 }

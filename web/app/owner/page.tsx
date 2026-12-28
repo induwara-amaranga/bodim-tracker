@@ -2,15 +2,15 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { contactStats, enquiriesFor, ownerProperties, reviewsFor, capacityOf } from "@/lib/data";
 import { requireRole } from "@/lib/session";
-import { ROOM_TYPE_LABEL } from "@/lib/constants";
+import { unitLabel } from "@/lib/constants";
 import { freshness } from "@/lib/format";
 import type { Property } from "@/lib/types";
-import { FreshnessBadge, PhotoTile, RatingInline, StatusBadge } from "@/components/listing";
-import { PriceEditor, RoomStatusPicker, StillAccurateButton, UnpublishButton, VacancyStepper } from "@/components/owner-controls";
+import { FreshnessBadge, PhotoTile, RatingInline, StatusBadge, UnitFreshness } from "@/components/listing";
+import { NoChangesButton, RoomStatusPicker, StillAccurateButton, UnitQuickEditor, UnpublishButton, VacancyStepper } from "@/components/owner-controls";
 import { Icon } from "@/components/icons";
 import { ButtonLink, Card, EmptyState, Notice, PageHeader } from "@/components/ui";
 
-export const metadata: Metadata = { title: "My boardings" };
+export const metadata: Metadata = { title: "My housing units" };
 
 export default async function OwnerDashboard({ searchParams }: { searchParams: Promise<{ submitted?: string; claimed?: string }> }) {
   const user = await requireRole(["owner", "admin"], "/owner");
@@ -23,14 +23,14 @@ export default async function OwnerDashboard({ searchParams }: { searchParams: P
   return (
     <>
       <PageHeader
-        title="My boardings"
-        description="Keep your free beds up to date. Students see when you last confirmed."
-        action={<ButtonLink href="/owner/listings/new"><Icon name="plus" className="size-4" /> Add a boarding</ButtonLink>}
+        title="My housing units"
+        description="Add as many as you own. Update each bodim unit, or tap No changes, at least every 2 months. Students see when you last did."
+        action={<ButtonLink href="/owner/listings/new"><Icon name="plus" className="size-4" /> Add a housing unit</ButtonLink>}
       />
       {user.role === "admin" && <Notice tone="blue" className="mb-4">You&apos;re the admin. Listings you create on owners&apos; behalf appear in the <Link href="/admin" className="underline">admin area</Link>.</Notice>}
       {user.role === "owner" && !user.email && (
         <Notice tone="amber" className="mb-4">
-          You haven&apos;t added an email, so we can&apos;t remind you to confirm your free beds. Listings not confirmed for 30 days are hidden.{" "}
+          You haven&apos;t added an email, so we can&apos;t remind you to confirm your free beds. Listings not confirmed for 60 days are marked &quot;Not updated since&quot;.{" "}
           <Link href="/account#sign-in" className="font-medium underline">Add an email</Link>
         </Notice>
       )}
@@ -46,9 +46,9 @@ export default async function OwnerDashboard({ searchParams }: { searchParams: P
 
       {props.length === 0 ? (
         <Card>
-          <EmptyState icon="home" title="No boardings yet">
-            Add your first boarding: it takes about 10 minutes.
-            <div className="mt-3"><ButtonLink href="/owner/listings/new">Add a boarding</ButtonLink></div>
+          <EmptyState icon="home" title="No housing units yet">
+            Add your first house or building, then the bodim units in it: the whole house, a floor or each room. It takes about 10 minutes.
+            <div className="mt-3"><ButtonLink href="/owner/listings/new">Add a housing unit</ButtonLink></div>
           </EmptyState>
         </Card>
       ) : (
@@ -73,7 +73,7 @@ async function ListingPanel({ p }: { p: Property }) {
             {p.status === "approved" && <FreshnessBadge at={p.last_confirmed_at} />}
           </div>
           <p className="mt-0.5 text-sm text-slate-500">
-            {p.area} · {p.rooms.length} room{p.rooms.length === 1 ? "" : "s"} · holds {capacityOf(p)} · {free} free
+            {p.area} · {p.rooms.length} bodim unit{p.rooms.length === 1 ? "" : "s"} · holds {capacityOf(p)} · {free} free
           </p>
           {p.status === "rejected" && p.rejection_reason && <Notice tone="red" className="mt-2">Not approved: {p.rejection_reason} Fix it and submit again.</Notice>}
           {p.status === "pending" && <p className="mt-2 text-sm text-amber-700">Waiting for our check. We&apos;ll call you soon.</p>}
@@ -91,6 +91,7 @@ async function ListingPanel({ p }: { p: Property }) {
         </div>
         <div className="flex shrink-0 flex-row flex-wrap gap-2 sm:flex-col sm:items-end">
           <ButtonLink href={`/owner/listings/${p.id}/edit/details`} variant="secondary" size="sm"><Icon name="edit" className="size-4" /> Edit</ButtonLink>
+          <ButtonLink href={`/owner/listings/${p.id}/edit/rooms`} variant="secondary" size="sm"><Icon name="bed" className="size-4" /> Bodim units</ButtonLink>
           <ButtonLink href={`/listing/${p.id}`} variant="ghost" size="sm">View</ButtonLink>
           {(p.status === "approved" || p.status === "pending") && <UnpublishButton id={p.id}>Unpublish</UnpublishButton>}
         </div>
@@ -100,27 +101,30 @@ async function ListingPanel({ p }: { p: Property }) {
         <>
           {f !== "fresh" && (
             <div className="border-t border-amber-200 bg-amber-50 px-5 py-3 text-sm text-amber-900">
-              {f === "expired" ? "Hidden from search: not confirmed for over 30 days." : "Please confirm your free beds. Students see when you last updated."}
+              {f === "expired" ? "Not updated for over 2 months. Students see this marked on your listing. Update your units or tap No changes." : "Please confirm your free beds. Students see when you last updated."}
             </div>
           )}
           <div className="border-t border-slate-100 px-5 py-3">
             <StillAccurateButton id={p.id} urgent={f !== "fresh"} />
           </div>
-          <ul className="divide-y divide-slate-100 border-t border-slate-100">
-            {p.rooms.map((r) => (
-              <li key={r.id} className="flex flex-col gap-3 px-5 py-3 sm:flex-row sm:items-center sm:justify-between">
-                <div className="min-w-0">
-                  <p className="font-medium text-slate-900">{r.label} <span className="font-normal text-slate-500">· {ROOM_TYPE_LABEL[r.room_type]} · {r.total_beds} bed{r.total_beds === 1 ? "" : "s"}</span></p>
-                  <PriceEditor room={r} />
-                </div>
-                <div className="flex flex-wrap items-center gap-3">
-                  <RoomStatusPicker room={r} />
-                  <VacancyStepper room={r} />
-                </div>
-              </li>
-            ))}
-          </ul>
         </>
+      )}
+      {p.rooms.length > 0 && (
+        <ul className="divide-y divide-slate-100 border-t border-slate-100">
+          {p.rooms.map((r) => (
+            <li key={r.id} className="flex flex-col gap-3 px-5 py-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="min-w-0">
+                <p className="font-medium text-slate-900">{r.label} <span className="font-normal text-slate-500">· {unitLabel(r)} · {r.total_beds} bed{r.total_beds === 1 ? "" : "s"}</span></p>
+                <UnitQuickEditor room={r} />
+                <div className="mt-2 flex flex-wrap items-center gap-2"><UnitFreshness at={r.confirmed_at} /><NoChangesButton room={r} /></div>
+              </div>
+              <div className="flex flex-wrap items-center gap-3">
+                <RoomStatusPicker room={r} />
+                <VacancyStepper room={r} />
+              </div>
+            </li>
+          ))}
+        </ul>
       )}
     </Card>
   );

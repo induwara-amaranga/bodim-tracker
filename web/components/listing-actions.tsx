@@ -126,7 +126,25 @@ function StarInput({ name, label, required, defaultValue }: { name: string; labe
   );
 }
 
-export function ReviewForm({ id, existing }: { id: string; existing?: Review }) {
+/** Pick a bodim unit (or the whole boarding), then rate it and comment. */
+export function ReviewSection({ id, units, mine, initialUnit = "" }: { id: string; units: { id: string; label: string }[]; mine: Review[]; initialUnit?: string }) {
+  const [unit, setUnit] = useState(initialUnit);
+  const existing = mine.find((r) => (unit ? r.room_id === unit : !r.room_id && !r.unit_label));
+  return (
+    <div className="space-y-4">
+      <label className="block">
+        <span className="mb-1.5 block text-sm font-medium text-slate-700">What are you reviewing?</span>
+        <Select value={unit} onChange={(e) => setUnit(e.target.value)}>
+          <option value="">The whole boarding</option>
+          {units.map((u) => <option key={u.id} value={u.id}>{u.label}{mine.some((r) => r.room_id === u.id) ? " (reviewed)" : ""}</option>)}
+        </Select>
+      </label>
+      <ReviewForm key={unit} id={id} roomId={unit || null} existing={existing} />
+    </div>
+  );
+}
+
+function ReviewForm({ id, roomId, existing }: { id: string; roomId: string | null; existing?: Review }) {
   const [editing, setEditing] = useState(!existing);
   const [pending, start] = useTransition();
 
@@ -148,7 +166,7 @@ export function ReviewForm({ id, existing }: { id: string; existing?: Review }) 
   }
 
   return (
-    <ActionForm action={submitReview.bind(null, id)} onSuccess={() => setEditing(false)} className="space-y-4">
+    <ActionForm action={submitReview.bind(null, id, roomId)} onSuccess={() => setEditing(false)} className="space-y-4">
       <StarInput name="rating" label="Overall" required defaultValue={existing?.rating} />
       <div className="grid gap-2 rounded-lg bg-slate-50 p-3 sm:grid-cols-2 sm:gap-x-6">
         <StarInput name="cleanliness" label="Cleanliness" defaultValue={existing?.cleanliness} />

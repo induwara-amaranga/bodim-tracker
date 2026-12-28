@@ -1,4 +1,5 @@
-import type { LatLng } from "./types";
+import { CONFIRM_DAYS } from "./constants";
+import type { LatLng, Room } from "./types";
 
 export function cn(...parts: (string | false | null | undefined)[]) {
   return parts.filter(Boolean).join(" ");
@@ -9,6 +10,19 @@ export const lkr = (n: number) => `Rs. ${lkrFmt.format(n)}`;
 
 export function priceRange(min: number, max: number) {
   return min === max ? lkr(min) : `${lkr(min)} – ${lkrFmt.format(max)}`;
+}
+
+/** Per-person price, whichever way the owner set it (SQL: rooms.person_rent_min / max). */
+export function rentPerPerson(r: Pick<Room, "rent_basis" | "rent_min" | "rent_max" | "total_beds">) {
+  const by = r.rent_basis === "unit" ? r.total_beds : 1;
+  return { min: Math.round(r.rent_min / by), max: Math.round(r.rent_max / by) };
+}
+
+/** Lowest and highest per-person price across units, or null when there are none. */
+export function rentRange(rooms: Room[]) {
+  if (!rooms.length) return null;
+  const xs = rooms.map(rentPerPerson);
+  return { min: Math.min(...xs.map((x) => x.min)), max: Math.max(...xs.map((x) => x.max)) };
 }
 
 export function sqftRange(min: number, max: number) {
@@ -41,7 +55,7 @@ export type Freshness = "fresh" | "aging" | "stale" | "expired";
 /** Same buckets as the SQL freshness() function. */
 export function freshness(iso: string): Freshness {
   const d = (Date.now() - new Date(iso).getTime()) / DAY;
-  return d <= 7 ? "fresh" : d <= 14 ? "aging" : d <= 30 ? "stale" : "expired";
+  return d <= 7 ? "fresh" : d <= 14 ? "aging" : d <= CONFIRM_DAYS ? "stale" : "expired";
 }
 
 export function haversine([lat1, lng1]: LatLng, [lat2, lng2]: LatLng) {

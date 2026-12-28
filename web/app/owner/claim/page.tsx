@@ -10,7 +10,7 @@ export default async function ClaimPage() {
   await requireUser("/owner/claim");
   return (
     <div className="mx-auto max-w-md">
-      <PageHeader title="Claim your listing" description="Our team added your boarding for you. Enter the code from the card we gave you to manage it yourself." back={{ href: "/owner", label: "My boardings" }} />
+      <PageHeader title="Claim your listing" description="Our team added your boarding for you. Enter the code from the card we gave you to manage it yourself." back={{ href: "/owner", label: "My housing units" }} />
       <Card className="p-5">
         <ActionForm action={claimProperty} className="space-y-3">
           <Field name="code" label="Claim code" hint="Looks like PDN-7K3Q.">

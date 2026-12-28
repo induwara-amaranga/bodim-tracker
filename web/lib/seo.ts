@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { AREAS, CAMPUS, CONTACT, SITE_NAME, UNIVERSITY, GENDER_LABEL, FACILITIES, areaSlug, type Area } from "./constants";
-import { distanceLabel, freshness, haversine, lkr, priceRange, publicPoint } from "./format";
+import { distanceLabel, haversine, lkr, priceRange, publicPoint, rentRange } from "./format";
 import { siteUrlSync } from "./site";
 import type { Property } from "./types";
 
@@ -35,10 +35,10 @@ export const AREA_PAGES = AREAS.filter((a) => a !== "Other");
 export const areaPath = (a: Area) => `/boardings/${areaSlug(a)}`;
 
 export const freeBeds = (p: Property) => p.rooms.reduce((n, r) => n + (r.status === "available" ? r.vacant_beds : 0), 0);
-/** Same rule as search: approved, and confirmed by the owner in the last 30 days. */
-export const isLive = (p: Property) => p.status === "approved" && freshness(p.last_confirmed_at) !== "expired";
+/** Same rule as search: approved. Listings that weren't confirmed lately are marked, not hidden. */
+export const isLive = (p: Property) => p.status === "approved";
 const place = (p: Property) => (p.area === "Other" ? "Peradeniya" : p.area);
-const rentOf = (p: Property) => (p.rooms.length ? { min: Math.min(...p.rooms.map((r) => r.rent_min)), max: Math.max(...p.rooms.map((r) => r.rent_max)) } : null);
+const rentOf = (p: Property) => rentRange(p.rooms);
 
 export function listingTitle(p: Property) {
   const who = p.gender_policy === "mixed" ? "Boarding" : `${GENDER_LABEL[p.gender_policy]}' boarding`;

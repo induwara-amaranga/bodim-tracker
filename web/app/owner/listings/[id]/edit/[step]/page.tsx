@@ -15,14 +15,14 @@ import { StatusBadge } from "@/components/listing";
 
 type Props = { params: Promise<{ id: string; step: string }> };
 
-export const metadata: Metadata = { title: "Edit boarding" };
+export const metadata: Metadata = { title: "Edit housing unit" };
 
 const TITLES: Record<Step, string> = {
-  details: "Tell students about your boarding",
+  details: "Tell students about your housing unit",
   contact: "Contact details and costs",
   location: "Where is it?",
   facilities: "Facilities and house rules",
-  rooms: "Rooms, beds, sizes and prices",
+  rooms: "Bodim units: beds, sizes, prices and facilities",
   photos: "Photos",
   submit: "Check and submit",
 };

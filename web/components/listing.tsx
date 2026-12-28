@@ -1,7 +1,7 @@
 import Link from "next/link";
-import { FACILITIES, GENDER_LABEL, ROOM_TYPE_LABEL, type FacilityKey } from "@/lib/constants";
-import { cn, distanceLabel, freshness, priceRange, sqftRange, timeAgo, walkMinutes } from "@/lib/format";
-import type { Gender, ListingStatus, Photo, SearchRow } from "@/lib/types";
+import { FACILITIES, GENDER_LABEL, ROOM_TYPE_LABEL, SANITARY_LABEL, type FacilityKey } from "@/lib/constants";
+import { cn, distanceLabel, freshness, priceRange, shortDate, sqftRange, timeAgo, walkMinutes } from "@/lib/format";
+import type { Gender, ListingStatus, Photo, Room, SearchRow } from "@/lib/types";
 import { Icon } from "./icons";
 import { Badge, type Tone } from "./ui";
 
@@ -41,8 +41,16 @@ export function RatingInline({ avg, count, className }: { avg: number | null; co
 export function FreshnessBadge({ at, long = false }: { at: string; long?: boolean }) {
   const f = freshness(at);
   const tone: Tone = { fresh: "green", aging: "slate", stale: "amber", expired: "red" }[f] as Tone;
-  const label = f === "stale" ? `May be outdated · updated ${timeAgo(at)}` : f === "expired" ? `Hidden · not updated for ${timeAgo(at).replace(" ago", "")}` : `Updated ${timeAgo(at)}`;
+  const label = f === "stale" ? `May be outdated · updated ${timeAgo(at)}` : f === "expired" ? `Not updated since ${shortDate(at)}` : `Updated ${timeAgo(at)}`;
   return <Badge tone={tone} icon="clock">{long || f !== "fresh" ? label : `Updated ${timeAgo(at)}`}</Badge>;
+}
+
+/** One bodim unit's own date: owners confirm each unit at least every 2 months. */
+export function UnitFreshness({ at }: { at?: string }) {
+  if (!at) return null;
+  return freshness(at) === "expired"
+    ? <Badge tone="amber" icon="alert">Not updated since {shortDate(at)}</Badge>
+    : <Badge tone="green" icon="clock">Updated {timeAgo(at)}</Badge>;
 }
 
 export function VerifiedBadge() {
@@ -99,9 +107,30 @@ export function FacilityList({ keys, className }: { keys: FacilityKey[]; classNa
   );
 }
 
+/** Sanitary facilities, what the price includes, and the owner's notice for one bodim unit. */
+export function UnitFeatures({ unit, className }: { unit: Room; className?: string }) {
+  const included = ([["Food", unit.food_included], ["Water bill", unit.water_included], ["Electricity bill", unit.electricity_included]] as const)
+    .filter(([, v]) => v != null);
+  if (!unit.sanitary && !included.length && !unit.special_notice) return null;
+  return (
+    <div className={cn("space-y-1.5", className)}>
+      <div className="flex flex-wrap gap-1.5">
+        {unit.sanitary && <Badge>{SANITARY_LABEL[unit.sanitary]}</Badge>}
+        {included.map(([name, yes]) => (
+          <Badge key={name} tone={yes ? "green" : "slate"} icon={yes ? "check" : "x"}>{name} {yes ? "included" : "not included"}</Badge>
+        ))}
+      </div>
+      {unit.sanitary_note && <p className="text-xs text-slate-500">Sanitary facilities: {unit.sanitary_note}</p>}
+      {unit.special_notice && (
+        <p className="whitespace-pre-line break-words rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900"><strong className="font-medium">Notice:</strong> {unit.special_notice}</p>
+      )}
+    </div>
+  );
+}
+
 // ---------- Search result card ----------
 export function ListingCard({ row, nearPin }: { row: SearchRow; nearPin?: boolean }) {
-  const types = row.room_types.map((t) => ROOM_TYPE_LABEL[t]).join(" & ");
+  const types = row.unit_labels?.length ? row.unit_labels.join(", ") : row.room_types.map((t) => ROOM_TYPE_LABEL[t]).join(" & ");
   return (
     <Link
       href={`/listing/${row.id}`}

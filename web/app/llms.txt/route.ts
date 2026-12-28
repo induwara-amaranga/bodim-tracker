@@ -10,7 +10,7 @@ export function GET() {
 > A free directory of student boarding places (also called "bodim") near the ${UNIVERSITY.name}, Kandy, Sri Lanka. Each listing shows how many beds are free, rent per person per month, room sizes, facilities, distance from campus and reviews from students.
 
 - Areas covered: ${AREA_PAGES.join(", ")}.
-- We ask owners to confirm availability every week. Listings not confirmed for 30 days are hidden from search.
+- We ask owners to confirm availability every week. Listings not confirmed for 60 days stay listed, marked "Not updated since" with the date.
 - "Verified" means our team spoke to the owner by phone and checked the location.
 - Students contact owners directly. No payments go through the site, and there is no commission.
 - ${SITE_NAME} is not affiliated with the ${UNIVERSITY.name}.

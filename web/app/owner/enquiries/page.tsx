@@ -14,7 +14,7 @@ export default async function OwnerEnquiries() {
   const list = await enquiriesFor((await ownerProperties(user.id)).map((p) => p.id));
   return (
     <>
-      <PageHeader title="Enquiries" description="Messages from students. Reply on WhatsApp or by phone, then mark them as replied." back={{ href: "/owner", label: "My boardings" }} />
+      <PageHeader title="Enquiries" description="Messages from students. Reply on WhatsApp or by phone, then mark them as replied." back={{ href: "/owner", label: "My housing units" }} />
       <Card>
         {list.length === 0 ? (
           <EmptyState icon="inbox" title="No enquiries yet">Messages from students about your boardings will appear here.</EmptyState>

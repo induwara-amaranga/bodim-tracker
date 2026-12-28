@@ -131,7 +131,7 @@ export default async function SearchPage({ searchParams }: Props) {
           )}
 
           <p className="mt-6 text-xs text-slate-500">
-            Distances are straight-line from {near ? "your pin" : "campus"}. Walking times are estimates. Listings not confirmed by the owner for 30 days are hidden.
+            Distances are straight-line from {near ? "your pin" : "campus"}. Walking times are estimates. Listings not confirmed by the owner for 60 days are marked &quot;Not updated since&quot;.
           </p>
         </section>
       </div>

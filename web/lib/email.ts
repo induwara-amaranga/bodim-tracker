@@ -71,14 +71,14 @@ export async function sendFreshnessReminder(to: string, name: string, title: str
     `Hi ${name},\nIs "${title}" still accurate? Students see when your listing was last updated.\n\n` +
       `✓ Yes, nothing changed:   ${SITE()}/confirm/${makeConfirmToken(propertyId)}\n` +
       `✎ Update free beds:       ${SITE()}/owner\n\n` +
-      `Listings not confirmed for 30 days are hidden from search.`,
+      `Listings not confirmed for 60 days are marked "Not updated since" for students.`,
   );
 }
 
-export async function sendHiddenNotice(to: string, title: string) {
+export async function sendOutdatedNotice(to: string, title: string) {
   await send(
     to,
-    `"${title}" is hidden from search`,
-    `"${title}" wasn't confirmed for 30 days, so students can't find it right now.\n\nUpdate your free beds to show it again: ${SITE()}/owner`,
+    `"${title}" needs an update`,
+    `"${title}" wasn't confirmed for 60 days, so students now see it marked "Not updated since".\n\nUpdate it, or tap No changes: ${SITE()}/owner`,
   );
 }

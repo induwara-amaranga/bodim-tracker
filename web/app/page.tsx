@@ -21,7 +21,7 @@ const FAQ = [
   { q: "How do I find a boarding place near Peradeniya University?", a: "Search by rent, room type, area and distance from campus. Every result shows how many beds are free. When you find one you like, contact the owner by WhatsApp or phone and arrange a visit." },
   { q: "Which areas around Kandy are covered?", a: `Boardings within reach of the University of Peradeniya, including ${AREA_PAGES.join(", ")}.` },
   { q: "Are there separate boardings for girls and boys?", a: "Yes. Every listing says whether it takes girls, boys or both, and you can filter the search the same way." },
-  { q: "How up to date are the free beds?", a: "We ask owners to confirm their free beds every week, and each listing shows when it was last updated. Listings not confirmed for 30 days are hidden from search." },
+  { q: "How up to date are the free beds?", a: "We ask owners to confirm their free beds every week, and each listing shows when it was last updated. Listings not confirmed for 60 days stay visible but are marked with the date they were last updated." },
   { q: "Does it cost anything to use Bodim Tracker?", a: "No. Searching and contacting owners is free, listing a boarding is free, and there is no commission. No payments go through the site." },
   { q: "Should I pay an advance before visiting?", a: "No. Visit the boarding first, meet the owner there, and get a written receipt for any advance you pay." },
 ];
@@ -132,7 +132,7 @@ export default async function HomePage() {
           Not just &quot;boarding available&quot;: see exactly how many beds are free in each room, and when they&apos;re free from.
         </Feature>
         <Feature icon="clock" title="Never stale">
-          Owners confirm availability every week. Listings not confirmed for 30 days disappear from search.
+          Owners confirm availability every week. Listings not confirmed for 60 days are marked &quot;Not updated since&quot;.
         </Feature>
         <Feature icon="star" title="Reviews from students">
           Students who stayed rate cleanliness, value, the landlord and safety. Every review is checked before it goes up.

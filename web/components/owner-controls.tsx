@@ -1,9 +1,10 @@
 "use client";
-import { useTransition, type ReactNode } from "react";
-import { changeVacancy, confirmStillAccurate, flagReview, replyToReview, setRoomStatus, unpublish, updateRoomPrice } from "@/lib/actions/owner";
-import { cn, priceRange } from "@/lib/format";
+import { useState, useTransition, type ReactNode } from "react";
+import { changeVacancy, confirmStillAccurate, confirmUnit, flagReview, replyToReview, setRoomStatus, unpublish, updateUnitBasics } from "@/lib/actions/owner";
+import { maxRent, RENT_BASIS_LABEL, unitLimits } from "@/lib/constants";
+import { cn, freshness, priceRange } from "@/lib/format";
 import type { Room, RoomStatus } from "@/lib/types";
-import { ActionForm, Field, Spinner, SubmitButton } from "./forms";
+import { ActionForm, Field, FieldError, Spinner, SubmitButton } from "./forms";
 import { Icon } from "./icons";
 import { Button, Input, Textarea } from "./ui";
 
@@ -62,26 +63,58 @@ export function RoomStatusPicker({ room }: { room: Room }) {
   );
 }
 
-export function PriceEditor({ room }: { room: Room }) {
+/** Quick edit for one bodim unit: capacity, available places, floor area and price. The rest is in the full form. */
+export function UnitQuickEditor({ room }: { room: Room }) {
+  const max = unitLimits(room.unit_type);
+  const num = (name: string, label: string, value: number, limit: number, step = 1) => (
+    <div>
+      <label>
+        <span className="mb-1.5 block text-xs font-medium text-slate-700">{label}</span>
+        <Input key={value} name={name} type="number" min={0} max={limit} step={step} defaultValue={value} />
+      </label>
+      <FieldError name={name} />
+    </div>
+  );
   return (
     <details className="group">
-      <summary className="inline-flex cursor-pointer list-none items-center gap-1 text-sm text-slate-600 hover:text-slate-900">
-        {room.floor_area_sqft} sq ft · <span className="font-medium text-slate-900">{priceRange(room.rent_min, room.rent_max)}</span> / month
+      <summary className="inline-flex cursor-pointer list-none flex-wrap items-center gap-1 text-sm text-slate-600 hover:text-slate-900">
+        {room.floor_area_sqft} sq ft · <span className="font-medium text-slate-900">{priceRange(room.rent_min, room.rent_max)}</span> / month {RENT_BASIS_LABEL[room.rent_basis]}
         <Icon name="edit" className="size-3.5 text-slate-400" />
       </summary>
-      <ActionForm action={updateRoomPrice.bind(null, room.id)} className="mt-2 grid gap-2 rounded-lg bg-slate-50 p-3 sm:grid-cols-[1fr_1fr_2fr_auto] sm:items-end">
-        <Field name="rent_min" label={<span className="text-xs">Min Rs.</span>}>
-          <Input id="rent_min" name="rent_min" type="number" step={500} defaultValue={room.rent_min} />
-        </Field>
-        <Field name="rent_max" label={<span className="text-xs">Max Rs.</span>}>
-          <Input id="rent_max" name="rent_max" type="number" step={500} defaultValue={room.rent_max} />
-        </Field>
-        <Field name="rent_note" label={<span className="text-xs">Note</span>} optional>
-          <Input id="rent_note" name="rent_note" defaultValue={room.rent_note} placeholder="e.g. higher price with meals" />
-        </Field>
+      <ActionForm action={updateUnitBasics.bind(null, room.id)} className="mt-2 space-y-3 rounded-lg bg-slate-50 p-3">
+        <div className="grid gap-2 sm:grid-cols-3">
+          {num("total_beds", "Capacity (people)", room.total_beds, max.beds)}
+          {num("vacant_beds", "Available places", room.vacant_beds, max.beds)}
+          {num("floor_area_sqft", "Floor area (sq ft)", room.floor_area_sqft, max.area)}
+          {num("rent_min", "Min price (Rs.)", room.rent_min, maxRent(room.rent_basis), 500)}
+          {num("rent_max", "Max price (Rs.)", room.rent_max, maxRent(room.rent_basis), 500)}
+          <div>
+            <label>
+              <span className="mb-1.5 block text-xs font-medium text-slate-700">Price note (optional)</span>
+              <Input name="rent_note" maxLength={120} defaultValue={room.rent_note} placeholder="e.g. higher price with meals" />
+            </label>
+            <FieldError name="rent_note" />
+          </div>
+        </div>
         <SubmitButton size="sm">Save</SubmitButton>
       </ActionForm>
     </details>
+  );
+}
+
+/** Marks one bodim unit as up to date without editing it. */
+export function NoChangesButton({ room }: { room: Room }) {
+  const { pending, run } = useAction();
+  const [error, setError] = useState("");
+  const due = !!room.confirmed_at && freshness(room.confirmed_at) === "expired";
+  return (
+    <span className="inline-flex items-center gap-2">
+      <Button size="sm" variant={due ? "primary" : "secondary"} disabled={pending} aria-label={`No changes to ${room.label}`}
+        onClick={() => run(async () => setError((await confirmUnit(room.id)).message ?? ""))}>
+        {pending ? <Spinner /> : <Icon name="check" className="size-4" />} No changes
+      </Button>
+      {error && <span role="alert" className="text-xs text-red-600">{error}</span>}
+    </span>
   );
 }
 
@@ -89,7 +122,7 @@ export function StillAccurateButton({ id, urgent }: { id: string; urgent: boolea
   const { pending, run } = useAction();
   return (
     <Button variant={urgent ? "primary" : "secondary"} onClick={() => run(() => confirmStillAccurate(id))} disabled={pending} className="w-full sm:w-auto">
-      {pending ? <Spinner /> : <Icon name="check" className="size-4" />} Everything is still accurate
+      {pending ? <Spinner /> : <Icon name="check" className="size-4" />} No changes in any unit
     </Button>
   );
 }

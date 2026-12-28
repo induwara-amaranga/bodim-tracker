@@ -3,10 +3,10 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { capacityOf, contactStats, getProperty } from "@/lib/data";
 import { removeVerification } from "@/lib/actions/admin";
-import { BILL_LABEL, GENDER_LABEL, ROOM_TYPE_LABEL } from "@/lib/constants";
+import { BILL_LABEL, GENDER_LABEL, RENT_BASIS_LABEL, unitLabel } from "@/lib/constants";
 import { displayPhone, lkr, priceRange, shortDate, timeAgo } from "@/lib/format";
 import { ListingDecisionForm } from "@/components/admin-forms";
-import { FacilityList, FreshnessBadge, PhotoTile, StatusBadge } from "@/components/listing";
+import { FacilityList, FreshnessBadge, PhotoTile, StatusBadge, UnitFeatures } from "@/components/listing";
 import { ListingMap } from "@/components/map/lazy";
 import { Icon } from "@/components/icons";
 import { Badge, ButtonLink, Card, CardHeader, Notice, PageHeader, buttonClass } from "@/components/ui";
@@ -47,13 +47,14 @@ export default async function AdminListing({ params }: { params: Promise<{ id: s
           </Card>
 
           <Card>
-            <CardHeader title="Rooms" />
+            <CardHeader title="Bodim units" />
             <ul className="divide-y divide-slate-100 text-sm">
-              {p.rooms.length === 0 && <li className="px-5 py-3 text-slate-500">No rooms.</li>}
+              {p.rooms.length === 0 && <li className="px-5 py-3 text-slate-500">No bodim units.</li>}
               {p.rooms.map((r) => (
                 <li key={r.id} className="flex flex-wrap justify-between gap-2 px-5 py-3">
-                  <span><strong className="font-medium">{r.label}</strong> · {ROOM_TYPE_LABEL[r.room_type]} · {r.total_beds} beds ({r.vacant_beds} free) · {r.floor_area_sqft} sq ft</span>
-                  <span className="font-medium">{priceRange(r.rent_min, r.rent_max)}</span>
+                  <span><strong className="font-medium">{r.label}</strong> · {unitLabel(r)} · {r.total_beds} beds ({r.vacant_beds} free) · {r.floor_area_sqft} sq ft</span>
+                  <span className="font-medium">{priceRange(r.rent_min, r.rent_max)} {RENT_BASIS_LABEL[r.rent_basis]}</span>
+                  <UnitFeatures unit={r} className="w-full" />
                 </li>
               ))}
             </ul>

@@ -52,6 +52,7 @@ export function ReviewItem({ r, children }: { r: Review; children?: React.ReactN
         <span className="font-medium text-slate-900">{r.display_name}</span>
         <span className="text-slate-400">·</span>
         <span className="text-slate-500">Stayed {r.stay_period}</span>
+        <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-700">{r.unit_label ?? "Whole boarding"}</span>
         <span className="text-slate-400">·</span>
         <time className="text-slate-500" dateTime={r.created_at} title={shortDate(r.created_at)}>{timeAgo(r.created_at)}</time>
       </div>
