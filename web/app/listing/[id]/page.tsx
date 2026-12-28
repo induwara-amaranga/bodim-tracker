@@ -9,7 +9,7 @@ import { cn, distanceLabel, freshness, haversine, lkr, priceRange, publicPoint, 
 import { areaPath, breadcrumbJsonLd, freeBeds, isLive, listingDescription, listingJsonLd, listingTitle, pageMeta } from "@/lib/seo";
 import type { Property, Review } from "@/lib/types";
 import { ContactButtons, EnquiryForm, ReportButton, ReviewSection } from "@/components/listing-actions";
-import { FacilityList, FreshnessBadge, GenderBadge, PhotoTile, RatingInline, StatusBadge, UnitFeatures, UnitFreshness, VerifiedBadge } from "@/components/listing";
+import { FacilityList, FreshnessBadge, GenderBadge, PhotoTile, RatingInline, StatusBadge, UnitFeatures, UnitFreshness, UnitRating, VerifiedBadge } from "@/components/listing";
 import { RatingSummary, ReviewItem } from "@/components/reviews";
 import { ListingMap } from "@/components/map/lazy";
 import { JsonLd } from "@/components/json-ld";
@@ -211,12 +211,6 @@ function rentSummary(p: Property) {
     : { label: "Rent per person", range: rentRange(p.rooms) };
 }
 
-/** Approved ratings of one bodim unit. */
-function unitRating(reviews: Review[], roomId: string) {
-  const xs = reviews.filter((r) => r.room_id === roomId);
-  return { count: xs.length, avg: xs.length ? xs.reduce((a, r) => a + r.rating, 0) / xs.length : null };
-}
-
 function RoomsTable({ p, reviews, canRate }: { p: Property; reviews: Review[]; canRate: boolean }) {
   if (!p.rooms.length) return <p className="p-5 text-sm text-slate-500">No bodim units added yet.</p>;
   return (
@@ -238,6 +232,7 @@ function RoomsTable({ p, reviews, canRate }: { p: Property; reviews: Review[]; c
             <tr className={cn("border-b-0", r.status !== "available" && "text-slate-400")}>
               <td className="px-5 py-3">
                 <p className="font-medium text-slate-900">{r.label}</p>
+                <UnitRating reviews={reviews} roomId={r.id} className="mt-1" />
               </td>
               <td className="px-3 py-3">{unitLabel(r)}</td>
               <td className="px-3 py-3">{r.total_beds}</td>
@@ -264,7 +259,6 @@ function RoomsTable({ p, reviews, canRate }: { p: Property; reviews: Review[]; c
                   <UnitFeatures unit={r} />
                   <p className="flex flex-wrap items-center gap-x-3 gap-y-1">
                     <UnitFreshness at={r.confirmed_at} />
-                    <RatingInline {...unitRating(reviews, r.id)} />
                     {canRate && <Link href={`/listing/${p.id}?unit=${r.id}#reviews`} className="text-sm font-medium text-brand-700 hover:underline">Rate this unit</Link>}
                   </p>
                 </div>

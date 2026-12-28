@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { FACILITIES, GENDER_LABEL, ROOM_TYPE_LABEL, SANITARY_LABEL, type FacilityKey } from "@/lib/constants";
 import { cn, distanceLabel, freshness, priceRange, shortDate, sqftRange, timeAgo, walkMinutes } from "@/lib/format";
-import type { Gender, ListingStatus, Photo, Room, SearchRow } from "@/lib/types";
+import type { Gender, ListingStatus, Photo, Review, Room, SearchRow } from "@/lib/types";
 import { Icon } from "./icons";
 import { Badge, type Tone } from "./ui";
 
@@ -33,6 +33,28 @@ export function RatingInline({ avg, count, className }: { avg: number | null; co
       <Icon name="star" className="size-4 text-amber-500" fill="currentColor" stroke="none" />
       <span className="font-semibold text-slate-900">{avg.toFixed(1)}</span>
       <span className="text-slate-500">({count} review{count === 1 ? "" : "s"})</span>
+    </span>
+  );
+}
+
+/** Star rating of one bodim unit, averaged from its own approved reviews (not those of the whole boarding). */
+export function UnitRating({ reviews, roomId, className }: { reviews: Review[]; roomId: string; className?: string }) {
+  const xs = reviews.filter((r) => r.room_id === roomId);
+  const avg = xs.length ? Math.round((xs.reduce((a, r) => a + r.rating, 0) / xs.length) * 10) / 10 : 0;
+  return (
+    <span className={cn("inline-flex items-center gap-1.5 whitespace-nowrap text-sm", className)}>
+      {xs.length ? (
+        <>
+          <Stars value={avg} />
+          <span className="font-semibold text-slate-900">{avg.toFixed(1)}</span>
+          <span className="text-slate-500">({xs.length})</span>
+        </>
+      ) : (
+        <>
+          <span aria-hidden="true" className="inline-flex"><Stars value={0} /></span>
+          <span className="text-slate-500">Not rated yet</span>
+        </>
+      )}
     </span>
   );
 }

@@ -4,8 +4,8 @@ import { contactStats, enquiriesFor, ownerProperties, reviewsFor, capacityOf } f
 import { requireRole } from "@/lib/session";
 import { unitLabel } from "@/lib/constants";
 import { freshness } from "@/lib/format";
-import type { Property } from "@/lib/types";
-import { FreshnessBadge, PhotoTile, RatingInline, StatusBadge, UnitFreshness } from "@/components/listing";
+import type { Property, Review } from "@/lib/types";
+import { FreshnessBadge, PhotoTile, RatingInline, StatusBadge, UnitFreshness, UnitRating } from "@/components/listing";
 import { NoChangesButton, RoomStatusPicker, StillAccurateButton, UnitQuickEditor, UnpublishButton, VacancyStepper } from "@/components/owner-controls";
 import { Icon } from "@/components/icons";
 import { ButtonLink, Card, EmptyState, Notice, PageHeader } from "@/components/ui";
@@ -18,7 +18,8 @@ export default async function OwnerDashboard({ searchParams }: { searchParams: P
   const props = await ownerProperties(user.id);
   const ids = props.map((p) => p.id);
   const newEnquiries = (await enquiriesFor(ids)).filter((e) => e.status === "new").length;
-  const unanswered = (await reviewsFor(ids)).filter((r) => !r.owner_reply).length;
+  const reviews = await reviewsFor(ids);
+  const unanswered = reviews.filter((r) => !r.owner_reply).length;
 
   return (
     <>
@@ -53,13 +54,13 @@ export default async function OwnerDashboard({ searchParams }: { searchParams: P
           </EmptyState>
         </Card>
       ) : (
-        <div className="space-y-4">{props.map((p) => <ListingPanel key={p.id} p={p} />)}</div>
+        <div className="space-y-4">{props.map((p) => <ListingPanel key={p.id} p={p} reviews={reviews} />)}</div>
       )}
     </>
   );
 }
 
-async function ListingPanel({ p }: { p: Property }) {
+async function ListingPanel({ p, reviews }: { p: Property; reviews: Review[] }) {
   const stats = await contactStats(p.id);
   const f = freshness(p.last_confirmed_at);
   const free = p.rooms.reduce((a, r) => a + (r.status === "available" ? r.vacant_beds : 0), 0);
@@ -117,6 +118,7 @@ async function ListingPanel({ p }: { p: Property }) {
             <li key={r.id} className="flex flex-col gap-3 px-5 py-3 sm:flex-row sm:items-center sm:justify-between">
               <div className="min-w-0">
                 <p className="font-medium text-slate-900">{r.label} <span className="font-normal text-slate-500">· {unitLabel(r)} · {r.total_beds} bed{r.total_beds === 1 ? "" : "s"}</span></p>
+                <UnitRating reviews={reviews} roomId={r.id} className="mt-0.5" />
                 <UnitQuickEditor room={r} />
                 <div className="mt-2 flex flex-wrap items-center gap-2"><UnitFreshness at={r.confirmed_at} /><NoChangesButton room={r} /></div>
               </div>
