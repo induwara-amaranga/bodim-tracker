@@ -12,7 +12,7 @@ import { ButtonLink, Card, EmptyState, Notice, PageHeader } from "@/components/u
 
 export const metadata: Metadata = { title: "My housing units" };
 
-export default async function OwnerDashboard({ searchParams }: { searchParams: Promise<{ submitted?: string; claimed?: string }> }) {
+export default async function OwnerDashboard({ searchParams }: { searchParams: Promise<{ submitted?: string; draft?: string; claimed?: string }> }) {
   const user = await requireRole(["owner", "admin"], "/owner");
   const sp = await searchParams;
   const props = await ownerProperties(user.id);
@@ -35,6 +35,7 @@ export default async function OwnerDashboard({ searchParams }: { searchParams: P
         </Notice>
       )}
       {sp.submitted && <Notice tone="green" className="mb-4">Submitted! We&apos;ll call you to check the details, usually within two days. Your listing goes live once approved.</Notice>}
+      {sp.draft && <Notice tone="green" className="mb-4">Saved. Students can&apos;t see it until you submit it and we approve it. Tap Edit to carry on.</Notice>}
       {sp.claimed && <Notice tone="green" className="mb-4">The listing is now yours to manage.</Notice>}
 
       {(newEnquiries > 0 || unanswered > 0) && (

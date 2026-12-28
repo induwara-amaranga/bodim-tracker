@@ -12,7 +12,7 @@ import {
   contactStep, detailsStep, facilitiesStep, fieldErrors, formToObject, locationStep, roomSchema, type FormState,
 } from "../schemas";
 import { CAMPUS, maxRent, unitLimits } from "../constants";
-import type { RoomStatus } from "../types";
+import type { ListingStatus, RoomStatus } from "../types";
 
 // ---------- helpers ----------
 async function manager() {
@@ -37,6 +37,21 @@ async function roomOf(roomId: string) {
 const fail = (error: { message: string } | null): FormState | null => (error ? { message: error.message } : null);
 const done = () => revalidatePath("/", "layout");
 const nextStep = (id: string, step: Step) => redirect(`/owner/listings/${id}/edit/${STEPS[STEPS.indexOf(step) + 1]}`);
+/** The "Save as draft" button was used instead of "Save and continue". */
+const wantsDraft = (fd: FormData) => fd.get("intent") === "draft";
+
+/**
+ * After a "Save as draft": live and submitted listings go back to draft, then the user returns to their list.
+ * Rejected and suspended ones aren't public and keep their status (SQL: guard_property).
+ */
+async function leaveAsDraft({ user, supabase }: Awaited<ReturnType<typeof manager>>, id: string, status: ListingStatus): Promise<FormState> {
+  if (status === "approved" || status === "pending") {
+    const { error } = await supabase.from("properties").update({ status: "draft" }).eq("id", id);
+    if (error) return { message: `Your changes are saved, but the listing is still ${status === "approved" ? "live" : "submitted"}: ${error.message}` };
+  }
+  done();
+  redirect(user.role === "admin" ? `/admin/listings/${id}` : "/owner?draft=1");
+}
 const point = (lat: number, lng: number) => `SRID=4326;POINT(${lng} ${lat})`;
 const nowIso = () => new Date().toISOString();
 
@@ -64,24 +79,48 @@ export async function createListing(_: FormState, fd: FormData): Promise<FormSta
     .select("id")
     .single();
   if (error) return { message: error.message };
+  if (wantsDraft(fd)) return leaveAsDraft({ user, supabase }, data.id, "draft");
   done();
   nextStep(data.id, "details");
   return {};
 }
 
 export async function saveDetails(id: string, _: FormState, fd: FormData): Promise<FormState> {
-  const { supabase } = await managed(id);
+  const { user, supabase, p } = await managed(id);
   const parsed = detailsStep.safeParse(formToObject(fd));
   if (!parsed.success) return fieldErrors(parsed.error);
   const { error } = await supabase.from("properties").update({ ...parsed.data, description: parsed.data.description ?? null }).eq("id", id);
   if (error) return { message: error.message };
+  if (wantsDraft(fd)) return leaveAsDraft({ user, supabase }, id, p.status);
   done();
   nextStep(id, "details");
   return {};
 }
 
+type Costs = Omit<z.infer<typeof contactStep>, "contact_name" | "phone" | "whatsapp">;
+async function saveCosts(supabase: Awaited<ReturnType<typeof supabaseServer>>, id: string, costs: Costs) {
+  const { error } = await supabase.from("properties").update({
+    advance_amount: costs.advance_amount,
+    advance_months: costs.advance_months ?? null,
+    electricity: costs.electricity,
+    electricity_note: costs.electricity_note ?? null,
+    water: costs.water,
+    water_note: costs.water_note ?? null,
+    other_charges: costs.other_charges ?? null,
+  }).eq("id", id);
+  return error;
+}
+
 export async function saveContact(id: string, _: FormState, fd: FormData): Promise<FormState> {
-  const { supabase, p } = await managed(id);
+  const { user, supabase, p } = await managed(id);
+  // A draft may leave the contact for later; the costs are still saved.
+  const skipContact = wantsDraft(fd) && !p.contact && ["contact_name", "phone", "whatsapp"].every((k) => !String(fd.get(k) ?? "").trim());
+  if (skipContact) {
+    const costs = contactStep.omit({ contact_name: true, phone: true, whatsapp: true }).safeParse(formToObject(fd));
+    if (!costs.success) return fieldErrors(costs.error);
+    const bad = fail(await saveCosts(supabase, id, costs.data));
+    return bad ?? leaveAsDraft({ user, supabase }, id, p.status);
+  }
   const parsed = contactStep.safeParse(formToObject(fd));
   if (!parsed.success) return fieldErrors(parsed.error);
   const { contact_name, phone, whatsapp, ...costs } = parsed.data;
@@ -96,24 +135,24 @@ export async function saveContact(id: string, _: FormState, fd: FormData): Promi
       });
   const bad = fail(res.error);
   if (bad) return bad;
-  const { error } = await supabase.from("properties").update({
-    advance_amount: costs.advance_amount,
-    advance_months: costs.advance_months ?? null,
-    electricity: costs.electricity,
-    electricity_note: costs.electricity_note ?? null,
-    water: costs.water,
-    water_note: costs.water_note ?? null,
-    other_charges: costs.other_charges ?? null,
-  }).eq("id", id);
-  if (error) return { message: error.message };
+  const badCosts = fail(await saveCosts(supabase, id, costs));
+  if (badCosts) return badCosts;
+  if (wantsDraft(fd)) return leaveAsDraft({ user, supabase }, id, p.status);
   done();
   nextStep(id, "contact");
   return {};
 }
 
 export async function saveLocation(id: string, _: FormState, fd: FormData): Promise<FormState> {
-  const { supabase, p } = await managed(id);
+  const { user, supabase, p } = await managed(id);
   if (!fd.get("lat") || !fd.get("lng")) {
+    if (wantsDraft(fd)) { // the pin can wait
+      const rest = locationStep.pick({ address_hint: true, show_exact_location: true }).safeParse(formToObject(fd));
+      if (!rest.success) return fieldErrors(rest.error);
+      const { error } = await supabase.from("properties")
+        .update({ address_hint: rest.data.address_hint ?? null, show_exact_location: rest.data.show_exact_location }).eq("id", id);
+      return fail(error) ?? leaveAsDraft({ user, supabase }, id, p.status);
+    }
     return { errors: { lat: ["Tap the map or drag the pin to your boarding's gate first."] }, message: "Please place the pin." };
   }
   if (!p.contact) return { message: "Add the contact details first (previous step)." };
@@ -125,17 +164,19 @@ export async function saveLocation(id: string, _: FormState, fd: FormData): Prom
   if (a.error) return { message: a.error.message };
   const b = await supabase.from("properties").update({ address_hint: address_hint ?? null, show_exact_location }).eq("id", id);
   if (b.error) return { message: b.error.message };
+  if (wantsDraft(fd)) return leaveAsDraft({ user, supabase }, id, p.status);
   done();
   nextStep(id, "location");
   return {};
 }
 
 export async function saveFacilities(id: string, _: FormState, fd: FormData): Promise<FormState> {
-  const { supabase } = await managed(id);
+  const { user, supabase, p } = await managed(id);
   const parsed = facilitiesStep.safeParse(formToObject(fd, ["facilities"]));
   if (!parsed.success) return fieldErrors(parsed.error);
   const { error } = await supabase.from("properties").update({ facilities: parsed.data.facilities, house_rules: parsed.data.house_rules ?? null }).eq("id", id);
   if (error) return { message: error.message };
+  if (wantsDraft(fd)) return leaveAsDraft({ user, supabase }, id, p.status);
   done();
   nextStep(id, "facilities");
   return {};
@@ -143,7 +184,7 @@ export async function saveFacilities(id: string, _: FormState, fd: FormData): Pr
 
 /** Add (roomId = null) or edit a bodim unit. Any unit change bumps last_confirmed_at (SQL trigger). */
 export async function saveRoom(id: string, roomId: string | null, _: FormState, fd: FormData): Promise<FormState> {
-  const { supabase, p } = await managed(id);
+  const { user, supabase, p } = await managed(id);
   const parsed = roomSchema.safeParse(formToObject(fd));
   if (!parsed.success) return fieldErrors(parsed.error);
   const data = {
@@ -164,6 +205,7 @@ export async function saveRoom(id: string, roomId: string | null, _: FormState, 
     const { error } = await supabase.from("rooms").insert({ ...data, status, property_id: id });
     if (error) return { message: error.message };
   }
+  if (wantsDraft(fd)) return leaveAsDraft({ user, supabase }, id, p.status);
   done();
   return { ok: true, message: roomId ? "Bodim unit updated." : "Bodim unit added." };
 }
@@ -218,6 +260,12 @@ export async function movePhoto(id: string, photoId: string, dir: -1 | 1) {
 export async function continueFromPhotos(id: string) {
   await managed(id);
   nextStep(id, "photos");
+}
+
+/** "Save as draft" on the steps where everything is already saved (units, photos, check). */
+export async function saveAsDraft(id: string): Promise<FormState> {
+  const { user, supabase, p } = await managed(id);
+  return leaveAsDraft({ user, supabase }, id, p.status);
 }
 
 export async function submitForReview(id: string): Promise<FormState> {

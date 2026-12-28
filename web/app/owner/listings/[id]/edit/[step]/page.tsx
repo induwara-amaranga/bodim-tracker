@@ -7,7 +7,7 @@ import { submitForReview } from "@/lib/actions/owner";
 import { cn } from "@/lib/format";
 import { isStep, STEP_LABEL, STEPS, type Step } from "@/lib/wizard";
 import type { Property } from "@/lib/types";
-import { ContactForm, DetailsForm, FacilitiesForm, LocationForm, PhotosStep, RoomsEditor } from "@/components/wizard";
+import { ContactForm, DetailsForm, FacilitiesForm, LocationForm, PhotosStep, RoomsEditor, SaveAsDraftForm } from "@/components/wizard";
 import { WizardShell, stepDone } from "@/components/wizard-shell";
 import { ActionForm, SubmitButton } from "@/components/forms";
 import { Icon } from "@/components/icons";
@@ -86,6 +86,7 @@ function SubmitStep({ p, isAdmin }: { p: Property; isAdmin: boolean }) {
           <SubmitButton icon="check" size="lg" className={ready ? "" : "opacity-60"}>{isAdmin ? "Publish listing" : "Submit for review"}</SubmitButton>
         </ActionForm>
       )}
+      <SaveAsDraftForm p={p} />
       <p className="text-sm text-slate-500">
         <Link href={`/listing/${p.id}`} className="inline-flex items-center gap-1 hover:text-slate-800"><Icon name="external" className="size-4" /> Preview how students will see it</Link>
       </p>

@@ -1,14 +1,14 @@
 "use client";
 import { useRef, useState, useTransition } from "react";
 import {
-  addPhotoRow, continueFromPhotos, createListing, deletePhoto, deleteRoom, movePhoto, saveContact, saveDetails,
+  addPhotoRow, continueFromPhotos, createListing, deletePhoto, deleteRoom, movePhoto, saveAsDraft, saveContact, saveDetails,
   saveFacilities, saveLocation, saveRoom,
 } from "@/lib/actions/owner";
 import { compressImage } from "@/lib/compress";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { AREAS, CAMPUS, FACILITIES, FACILITY_KEYS, maxRent, RENT_BASES, RENT_BASIS_LABEL, SANITARY_LABEL, SANITARY_TYPES, UNIT_TYPE_LABEL, UNIT_TYPES, unitLabel, unitLimits, type RentBasis, type UnitType } from "@/lib/constants";
 import { cn, displayPhone, lkr, priceRange } from "@/lib/format";
-import type { LatLng, Property, Room } from "@/lib/types";
+import type { LatLng, ListingStatus, Property, Room } from "@/lib/types";
 import { ActionForm, Field, FieldError, Spinner, SubmitButton } from "./forms";
 import { Icon } from "./icons";
 import { PhotoTile, UnitFeatures } from "./listing";
@@ -28,6 +28,23 @@ function Choice({ name, options, defaultValue }: { name: string; options: { valu
       ))}
     </div>
   );
+}
+
+/** Second submit button: saves this step, then leaves the listing as a draft (lib/actions/owner.ts: leaveAsDraft). */
+function DraftButton({ status }: { status?: ListingStatus }) {
+  const warning = status === "approved"
+    ? "This listing is live. Saving it as a draft takes it off the site, and it has to be approved again after you resubmit it. Continue?"
+    : status === "pending" ? "This listing is waiting for review. Saving it as a draft withdraws it until you submit it again. Continue?" : null;
+  return (
+    <SubmitButton name="intent" value="draft" variant="secondary" onClick={(e) => { if (warning && !confirm(warning)) e.preventDefault(); }}>
+      {status === "approved" ? "Unpublish and save as draft" : "Save as draft"}
+    </SubmitButton>
+  );
+}
+
+/** For steps with nothing left to save. */
+export function SaveAsDraftForm({ p }: { p: Property }) {
+  return <ActionForm action={saveAsDraft.bind(null, p.id)}><DraftButton status={p.status} /></ActionForm>;
 }
 
 // ---------- Step 1: details ----------
@@ -53,7 +70,10 @@ export function DetailsForm({ p }: { p?: Property }) {
       <Field name="description" label="Description" optional hint="What makes it a good place to stay? Distance to faculties, bus routes, quietness…">
         <Textarea id="description" name="description" rows={4} defaultValue={p?.description} />
       </Field>
-      <SubmitButton icon="arrowRight">Save and continue</SubmitButton>
+      <div className="flex flex-wrap gap-2">
+        <SubmitButton icon="arrowRight">Save and continue</SubmitButton>
+        <DraftButton status={p?.status} />
+      </div>
     </ActionForm>
   );
 }
@@ -106,7 +126,10 @@ export function ContactForm({ p }: { p: Property }) {
           <Input id="other_charges" name="other_charges" placeholder="e.g. Rs. 300 a month for garbage collection" defaultValue={p.other_charges} />
         </Field>
       </section>
-      <SubmitButton icon="arrowRight">Save and continue</SubmitButton>
+      <div className="flex flex-wrap gap-2">
+        <SubmitButton icon="arrowRight">Save and continue</SubmitButton>
+        <DraftButton status={p?.status} />
+      </div>
     </ActionForm>
   );
 }
@@ -144,7 +167,10 @@ export function LocationForm({ p }: { p: Property }) {
           <span className="block text-slate-500">Untick to show only an approximate area (about 250 m). Recommended for girls-only boardings. Students can ask you for the address.</span>
         </span>
       </label>
-      <SubmitButton icon="arrowRight">Save and continue</SubmitButton>
+      <div className="flex flex-wrap gap-2">
+        <SubmitButton icon="arrowRight">Save and continue</SubmitButton>
+        <DraftButton status={p?.status} />
+      </div>
     </ActionForm>
   );
 }
@@ -167,7 +193,10 @@ export function FacilitiesForm({ p }: { p: Property }) {
       <Field name="house_rules" label="House rules" optional hint="One rule per line, e.g. Gate closes at 10 pm">
         <Textarea id="house_rules" name="house_rules" rows={4} defaultValue={p.house_rules} />
       </Field>
-      <SubmitButton icon="arrowRight">Save and continue</SubmitButton>
+      <div className="flex flex-wrap gap-2">
+        <SubmitButton icon="arrowRight">Save and continue</SubmitButton>
+        <DraftButton status={p?.status} />
+      </div>
     </ActionForm>
   );
 }
@@ -317,8 +346,9 @@ function RoomForm({ p, room, onDone }: { p: Property; room?: Room; onDone: () =>
       <Field name="special_notice" label="Special notice" optional hint="Anything students should know about this unit. Shown publicly.">
         <Textarea id="special_notice" name="special_notice" rows={3} maxLength={500} placeholder="e.g. Final-year students preferred. No cooking after 9 pm." defaultValue={room?.special_notice} />
       </Field>
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-2">
         <SubmitButton icon="check">{room ? "Save bodim unit" : "Add bodim unit"}</SubmitButton>
+        <DraftButton status={p.status} />
         <Button variant="ghost" onClick={onDone}>Cancel</Button>
       </div>
     </ActionForm>
@@ -361,9 +391,13 @@ export function RoomsEditor({ p, next }: { p: Property; next: string }) {
       )}
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4">
         <p className="text-sm text-slate-600"><Icon name="users" className="mr-1 inline size-4" /> This housing unit holds <strong>{capacity}</strong> people in {p.rooms.length} bodim unit{p.rooms.length === 1 ? "" : "s"}.</p>
+        <div className="flex flex-wrap gap-2">
+        {/* An open unit form has its own draft button, so what's typed there isn't lost. */}
+        {editing === null && <SaveAsDraftForm p={p} />}
         <a href={next} className={cn("inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium", p.rooms.length ? "bg-brand-600 text-white hover:bg-brand-700" : "pointer-events-none bg-slate-200 text-slate-400")} aria-disabled={!p.rooms.length}>
           Continue <Icon name="arrowRight" className="size-4" />
         </a>
+        </div>
       </div>
     </div>
   );
@@ -434,9 +468,12 @@ export function PhotosStep({ p }: { p: Property }) {
       {error && <Notice tone="red">{error}</Notice>}
       <div className="flex items-center justify-between border-t border-slate-100 pt-4">
         <p className="text-sm text-slate-500">{p.photos.length} of 8 · optional</p>
-        <Button onClick={() => start(() => continueFromPhotos(p.id))} disabled={pending}>
-          Continue <Icon name="arrowRight" className="size-4" />
-        </Button>
+        <div className="flex flex-wrap justify-end gap-2">
+          {!busy && <SaveAsDraftForm p={p} />}
+          <Button onClick={() => start(() => continueFromPhotos(p.id))} disabled={pending}>
+            Continue <Icon name="arrowRight" className="size-4" />
+          </Button>
+        </div>
       </div>
     </div>
   );

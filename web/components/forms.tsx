@@ -2,7 +2,7 @@
 // Forms that call Server Actions through useActionState.
 // We dispatch from onSubmit (not <form action>) so React doesn't reset the fields
 // when the server returns validation errors: what the user typed stays put.
-import { createContext, startTransition, use, useActionState, useEffect, useRef, type ReactNode } from "react";
+import { createContext, startTransition, use, useActionState, useEffect, useRef, type MouseEvent, type ReactNode } from "react";
 import type { FormState } from "@/lib/schemas";
 import { cn } from "@/lib/format";
 import { Button, Label, Notice } from "./ui";
@@ -82,12 +82,14 @@ export function Field({ name, label, hint, optional, children, className }: { na
   );
 }
 
-export function SubmitButton({ children, name, value, variant = "primary", size, className, icon }: {
+export function SubmitButton({ children, name, value, variant = "primary", size, className, icon, onClick }: {
   children: ReactNode; name?: string; value?: string; variant?: "primary" | "secondary" | "danger" | "ghost" | "whatsapp"; size?: "sm" | "md" | "lg"; className?: string; icon?: Parameters<typeof Icon>[0]["name"];
+  /** Call preventDefault() to stop the form being sent. */
+  onClick?: (e: MouseEvent<HTMLButtonElement>) => void;
 }) {
   const { pending } = use(Ctx);
   return (
-    <Button type="submit" name={name} value={value} variant={variant} size={size} disabled={pending} className={className}>
+    <Button type="submit" name={name} value={value} variant={variant} size={size} disabled={pending} className={className} onClick={onClick}>
       {pending ? <Spinner /> : icon && <Icon name={icon} className="size-4" />}
       {children}
     </Button>
