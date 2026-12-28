@@ -9,15 +9,16 @@ import { CAMPUS } from "@/lib/constants";
 import { priceRange } from "@/lib/format";
 import type { LatLng } from "@/lib/types";
 
-const TILE = { url: "https://tile.openstreetmap.org/{z}/{x}/{y}.png", attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' };
+const TILE = { url: "https://tile.openstreetmap.org/{z}/{x}/{y}.png", attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors', maxZoom: 19 };
 
-const dot = (color: string, size = 22) =>
-  L.divIcon({
-    className: "",
-    html: `<span style="display:block;width:${size}px;height:${size}px;border-radius:9999px;background:${color};border:3px solid #fff;box-shadow:0 1px 4px rgba(15,23,42,.4)"></span>`,
-    iconSize: [size, size],
-    iconAnchor: [size / 2, size / 2],
-  });
+/** Red location pin with a white hole. Its tip, not its middle, sits on the exact spot. */
+const pinIcon = L.divIcon({
+  className: "",
+  html: `<svg width="32" height="44" viewBox="0 0 32 44" aria-hidden="true" style="display:block;filter:drop-shadow(0 2px 2px rgba(15,23,42,.4))"><path d="M16 1C7.7 1 1 7.7 1 16c0 10.5 15 27 15 27s15-16.5 15-27C31 7.7 24.3 1 16 1z" fill="#dc2626" stroke="#b91c1c"/><circle cx="16" cy="15.5" r="6.5" fill="#fff"/></svg>`,
+  iconSize: [32, 44],
+  iconAnchor: [16, 43],
+  popupAnchor: [0, -40],
+});
 const priceIcon = (label: string) =>
   L.divIcon({
     className: "",
@@ -32,9 +33,12 @@ const campusIcon = L.divIcon({
 
 function FitTo({ points }: { points: LatLng[] }) {
   const map = useMap();
+  // Compared by value: a new array with the same points must not undo the visitor's own zoom.
+  const key = JSON.stringify(points);
   useEffect(() => {
-    if (points.length > 1) map.fitBounds(L.latLngBounds(points), { padding: [40, 40], maxZoom: 15, animate: false });
-  }, [map, points]);
+    const at = JSON.parse(key) as LatLng[];
+    if (at.length > 1) map.fitBounds(L.latLngBounds(at), { padding: [40, 40], maxZoom: 15, animate: false });
+  }, [map, key]);
   return null;
 }
 
@@ -47,7 +51,7 @@ export function SearchMap({ rows, near, className = "h-[70vh]" }: { rows: MapLis
       <TileLayer {...TILE} />
       <FitTo points={points} />
       <Marker position={CAMPUS} icon={campusIcon} />
-      {near && <Marker position={near} icon={dot("#e11d48", 18)}><Popup>Your pin</Popup></Marker>}
+      {near && <Marker position={near} icon={pinIcon}><Popup>Your pin</Popup></Marker>}
       {rows.map((r) => (
         <Marker key={r.id} position={[r.lat, r.lng]} icon={priceIcon(`Rs. ${Math.round(r.min_rent / 1000)}k`)}>
           <Popup>
@@ -65,14 +69,14 @@ export function SearchMap({ rows, near, className = "h-[70vh]" }: { rows: MapLis
 
 export function ListingMap({ point, approximate, className = "h-64" }: { point: LatLng; approximate: boolean; className?: string }) {
   return (
-    <MapContainer center={point} zoom={15} scrollWheelZoom={false} className={`w-full rounded-xl ${className}`}>
+    <MapContainer center={point} zoom={15} scrollWheelZoom className={`w-full rounded-xl ${className}`}>
       <TileLayer {...TILE} />
       <FitTo points={[point, CAMPUS]} />
       <Marker position={CAMPUS} icon={campusIcon} />
       {approximate ? (
         <Circle center={point} radius={250} pathOptions={{ color: "#4338ca", fillOpacity: 0.15 }} />
       ) : (
-        <Marker position={point} icon={dot("#4338ca")} />
+        <Marker position={point} icon={pinIcon} />
       )}
     </MapContainer>
   );
@@ -93,12 +97,12 @@ function Follow({ at }: { at: LatLng }) {
 /** Click the map or drag the pin. Used by owners (boarding location) and students (search near). */
 export function PinPicker({ value, onChange, className = "h-72" }: { value: LatLng; onChange: (p: LatLng) => void; className?: string }) {
   return (
-    <MapContainer center={value} zoom={15} scrollWheelZoom={false} className={`w-full rounded-xl ${className}`}>
+    <MapContainer center={value} zoom={15} scrollWheelZoom className={`w-full rounded-xl ${className}`}>
       <TileLayer {...TILE} />
       <Marker position={CAMPUS} icon={campusIcon} />
       <Marker
         position={value}
-        icon={dot("#e11d48")}
+        icon={pinIcon}
         draggable
         eventHandlers={{ dragend: (e) => { const p = e.target.getLatLng(); onChange([p.lat, p.lng]); } }}
       />
