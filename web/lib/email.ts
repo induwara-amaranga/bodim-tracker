@@ -4,7 +4,7 @@ import "server-only";
 import { Resend } from "resend";
 import { supabaseAdmin } from "./supabase/admin";
 import { makeConfirmToken } from "./token";
-import { SITE_NAME } from "./constants";
+import { CONTACT, SITE_NAME } from "./constants";
 import { siteUrlSync } from "./site";
 
 const SITE = siteUrlSync;
@@ -44,6 +44,28 @@ export async function notifyOwnerDecision(propertyId: string, decision: string, 
       ? `Hi ${name},\n\n"${title}" is now live on ${SITE_NAME}.\n\nKeep your free beds up to date: ${SITE()}/owner`
       : `Hi ${name},\n\n"${title}" was not published.\nReason: ${reason}\n\nFix it and submit again: ${SITE()}/owner`;
   await send(to, decision === "approve" || decision === "verify" ? `Your boarding is live: ${title}` : `About your listing: ${title}`, text);
+}
+
+/** The admin hid a live listing, or showed it again. */
+export async function notifyOwnerVisibility(propertyId: string, hidden: boolean, reason?: string) {
+  const { to, name, title } = await ownerOf(propertyId);
+  await send(
+    to,
+    hidden ? `Your listing is hidden: ${title}` : `Your listing is visible again: ${title}`,
+    hidden
+      ? `Hi ${name},\n\nOur admin has hidden "${title}", so students can't see it.\n${reason ? `Reason: ${reason}\n` : ""}\nTo ask about this, write to ${CONTACT.email} or call ${CONTACT.phone}.`
+      : `Hi ${name},\n\nStudents can see "${title}" again.\n\nKeep it up to date: ${SITE()}/owner`,
+  );
+}
+
+/** Looks the owner up now and returns a function that sends the email once the listing is deleted. */
+export async function prepareDeletedNotice(propertyId: string) {
+  const { to, name, title } = await ownerOf(propertyId);
+  return () => send(
+    to,
+    `Your listing was deleted: ${title}`,
+    `Hi ${name},\n\nOur admin has deleted "${title}" from ${SITE_NAME}.\n\nTo ask about this, write to ${CONTACT.email} or call ${CONTACT.phone}.`,
+  );
 }
 
 export async function notifyNewEnquiry(propertyId: string, message: string, studentPhone?: string) {

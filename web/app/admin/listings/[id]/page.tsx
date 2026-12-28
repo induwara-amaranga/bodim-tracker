@@ -5,7 +5,7 @@ import { capacityOf, contactStats, getProperty } from "@/lib/data";
 import { removeVerification } from "@/lib/actions/admin";
 import { BILL_LABEL, GENDER_LABEL, RENT_BASIS_LABEL, unitLabel } from "@/lib/constants";
 import { displayPhone, lkr, priceRange, shortDate, timeAgo } from "@/lib/format";
-import { ListingDecisionForm } from "@/components/admin-forms";
+import { DeleteListingForm, ListingDecisionForm, VisibilityForm } from "@/components/admin-forms";
 import { FacilityList, FreshnessBadge, PhotoTile, StatusBadge, UnitFeatures } from "@/components/listing";
 import { ListingMap } from "@/components/map/lazy";
 import { Icon } from "@/components/icons";
@@ -97,11 +97,14 @@ export default async function AdminListing({ params }: { params: Promise<{ id: s
 
           <Card className="p-5">
             <h2 className="mb-3 font-semibold">Decision</h2>
-            {p.status === "draft" ? (
+            {p.status === "suspended" ? (
+              <Notice tone="amber">Hidden: only you and the owner can see it. The owner can&apos;t bring it back; only an admin can.</Notice>
+            ) : p.status === "draft" ? (
               <Notice tone="blue">The owner hasn&apos;t submitted this listing yet.</Notice>
             ) : (
               <ListingDecisionForm id={p.id} status={p.status} verified={!!p.verified_at} />
             )}
+            {(p.status === "approved" || p.status === "suspended") && <div className="mt-4 border-t border-slate-100 pt-4"><VisibilityForm key={p.status} id={p.id} status={p.status} /></div>}
             {p.verified_at && (
               <div className="mt-4 border-t border-slate-100 pt-3 text-sm">
                 <p className="text-slate-600"><Icon name="shield" className="mr-1 inline size-4 text-brand-600" />{p.verified_note}</p>
@@ -111,6 +114,7 @@ export default async function AdminListing({ params }: { params: Promise<{ id: s
               </div>
             )}
             {p.rejection_reason && <p className="mt-3 text-sm text-red-700">Last reason: {p.rejection_reason}</p>}
+            <div className="mt-4 border-t border-slate-100 pt-4"><DeleteListingForm id={p.id} title={p.title} /></div>
           </Card>
           <p className="px-1 text-xs text-slate-500">
             <Link href="/terms" className="underline">What Verified means</Link>: you spoke to the owner by phone and checked the location in person or with a live GPS pin.

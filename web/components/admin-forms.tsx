@@ -1,5 +1,5 @@
 "use client";
-import { moderateReview, reviewListing } from "@/lib/actions/admin";
+import { deleteListing, moderateReview, reviewListing, setListingHidden } from "@/lib/actions/admin";
 import type { ListingStatus } from "@/lib/types";
 import { ActionForm, Field, SubmitButton } from "./forms";
 import { Input, Textarea } from "./ui";
@@ -14,16 +14,49 @@ export function ListingDecisionForm({ id, status, verified }: { id: string; stat
         {status !== "approved" && <SubmitButton name="decision" value="approve" variant="secondary" icon="check">Approve</SubmitButton>}
         {!verified && <SubmitButton name="decision" value="verify" icon="shield">{status === "approved" ? "Mark verified" : "Approve + verify"}</SubmitButton>}
       </div>
-      <div className="border-t border-slate-100 pt-4">
-        <Field name="reason" label="Reason (sent to the owner)" hint="Needed to reject or suspend">
+      {status !== "approved" && <div className="border-t border-slate-100 pt-4">
+        <Field name="reason" label="Reason (sent to the owner)" hint="Needed to reject">
           <Textarea id="reason" name="reason" rows={2} placeholder="e.g. Photos are from a different property" className="min-h-16" />
         </Field>
         <div className="mt-2 flex flex-wrap gap-2">
-          {status !== "rejected" && status !== "approved" && <SubmitButton name="decision" value="reject" variant="danger">Reject</SubmitButton>}
-          {status === "approved" && <SubmitButton name="decision" value="suspend" variant="danger">Suspend</SubmitButton>}
+          {status !== "rejected" && <SubmitButton name="decision" value="reject" variant="danger">Reject</SubmitButton>}
         </div>
-      </div>
+      </div>}
     </ActionForm>
+  );
+}
+
+/** Hide a live listing or show a hidden one. `compact` is the one-tap version for the listings table. */
+export function VisibilityForm({ id, status, compact = false }: { id: string; status: ListingStatus; compact?: boolean }) {
+  if (status !== "approved" && status !== "suspended") return null;
+  const hidden = status === "suspended";
+  return (
+    <ActionForm action={setListingHidden.bind(null, id, !hidden)} className="space-y-2">
+      {!hidden && !compact && (
+        <Field name="hide_reason" label="Reason (sent to the owner)" optional>
+          <Textarea id="hide_reason" name="hide_reason" rows={2} maxLength={500} placeholder="e.g. Several students reported a wrong price" className="min-h-16" />
+        </Field>
+      )}
+      <SubmitButton variant="secondary" size={compact ? "sm" : undefined}
+        onClick={(e) => { if (!hidden && !confirm("Hide this listing from students? The owner is emailed, and you can show it again any time.")) e.preventDefault(); }}>
+        {hidden ? "Show again" : compact ? "Hide" : "Hide listing"}
+      </SubmitButton>
+    </ActionForm>
+  );
+}
+
+export function DeleteListingForm({ id, title }: { id: string; title: string }) {
+  return (
+    <details>
+      <summary className="cursor-pointer text-sm font-medium text-red-700 hover:underline">Delete this listing…</summary>
+      <ActionForm action={deleteListing.bind(null, id)} className="mt-3 space-y-3">
+        <p className="text-sm text-slate-600">This permanently deletes the listing with its bodim units, photos, reviews, enquiries and reports. It can&apos;t be undone. To take it off the site for now, hide it instead.</p>
+        <Field name="confirm_title" label={<>Type <strong>{title}</strong> to confirm</>}>
+          <Input id="confirm_title" name="confirm_title" autoComplete="off" />
+        </Field>
+        <SubmitButton variant="danger" icon="trash">Delete permanently</SubmitButton>
+      </ActionForm>
+    </details>
   );
 }
 

@@ -67,7 +67,7 @@ export function GenderBadge({ g }: { g: Gender }) {
 }
 
 const STATUS_TONE: Record<ListingStatus, Tone> = { draft: "slate", pending: "amber", approved: "green", rejected: "red", suspended: "red" };
-const STATUS_LABEL: Record<ListingStatus, string> = { draft: "Draft", pending: "Waiting for review", approved: "Live", rejected: "Not approved", suspended: "Suspended" };
+const STATUS_LABEL: Record<ListingStatus, string> = { draft: "Draft", pending: "Waiting for review", approved: "Live", rejected: "Not approved", suspended: "Hidden by admin" };
 export function StatusBadge({ status }: { status: ListingStatus }) {
   return <Badge tone={STATUS_TONE[status]}>{STATUS_LABEL[status]}</Badge>;
 }

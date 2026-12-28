@@ -74,6 +74,8 @@ function SubmitStep({ p, isAdmin }: { p: Property; isAdmin: boolean }) {
 
       {p.status === "approved" ? (
         <Notice tone="green">Your listing is live. <Link href={`/listing/${p.id}`} className="font-medium underline">View it</Link></Notice>
+      ) : p.status === "suspended" && !isAdmin ? (
+        <Notice tone="red">The admin has hidden this listing, so students can&apos;t see it.{p.rejection_reason && ` Reason: ${p.rejection_reason}`} You can still edit it, but only the admin can show it again.</Notice>
       ) : p.status === "pending" ? (
         <Notice tone="amber">Submitted. We&apos;ll call you to check the details before it goes live.</Notice>
       ) : (

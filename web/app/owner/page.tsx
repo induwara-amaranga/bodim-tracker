@@ -77,6 +77,7 @@ async function ListingPanel({ p }: { p: Property }) {
             {p.area} · {p.rooms.length} bodim unit{p.rooms.length === 1 ? "" : "s"} · holds {capacityOf(p)} · {free} free
           </p>
           {p.status === "rejected" && p.rejection_reason && <Notice tone="red" className="mt-2">Not approved: {p.rejection_reason} Fix it and submit again.</Notice>}
+          {p.status === "suspended" && <Notice tone="red" className="mt-2">The admin has hidden this listing, so students can&apos;t see it.{p.rejection_reason && ` Reason: ${p.rejection_reason}`}</Notice>}
           {p.status === "pending" && <p className="mt-2 text-sm text-amber-700">Waiting for our check. We&apos;ll call you soon.</p>}
           {p.status === "draft" && <p className="mt-2 text-sm text-slate-600">Not finished yet. Complete the steps and submit it for review.</p>}
           <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-slate-600">

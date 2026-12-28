@@ -30,7 +30,7 @@ export default function TermsPage() {
           "You are responsible for keeping prices, room details and free beds accurate.",
           "Use only photos you have the right to use, taken at the boarding and without people in them. You allow us to show your listing and photos on the site and in link previews.",
           "Listings not confirmed for 60 days stay visible, marked with the date they were last updated.",
-          "We may remove or suspend a listing that is misleading or reported with good reason.",
+          "We may hide or delete a listing that is misleading or reported with good reason.",
         ] },
         { heading: "Students", items: [
           "Visit the boarding, meet the owner and check the details yourself before you agree to anything or pay an advance.",
