@@ -17,6 +17,10 @@ export const AREAS = [
   "Murutalawa",
   "Pilimathalawa",
   "Getambe",
+  "Penideniya",
+  "Angunawala",
+  "Kuruduwatta",
+  "Meewathura",
   "Other",
 ] as const;
 export type Area = (typeof AREAS)[number];
