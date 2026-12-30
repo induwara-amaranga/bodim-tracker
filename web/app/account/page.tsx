@@ -69,7 +69,7 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
                 <Input id="current_password" name="current_password" type="password" autoComplete="current-password" />
               </Field>
             )}
-            <Field name="new_password" label="New password" hint="At least 8 characters.">
+            <Field name="new_password" label="New password" hint="At least 6 characters.">
               <Input id="new_password" name="new_password" type="password" autoComplete="new-password" />
             </Field>
             <Field name="new_password2" label="Repeat new password">

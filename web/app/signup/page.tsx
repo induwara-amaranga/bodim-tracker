@@ -24,7 +24,7 @@ export default async function SignUpPage({ searchParams }: { searchParams: Promi
           <Field name="username" label="Username" hint="3 to 20 letters, numbers or underscores.">
             <Input id="username" name="username" autoComplete="username" autoCapitalize="none" spellCheck={false} maxLength={20} required />
           </Field>
-          <Field name="password" label="Password" hint="At least 8 characters.">
+          <Field name="password" label="Password" hint="At least 6 characters.">
             <Input id="password" name="password" type="password" autoComplete="new-password" required />
           </Field>
           <Field name="password2" label="Repeat password">
