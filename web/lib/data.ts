@@ -12,6 +12,7 @@ import type { Profile, Property, Review, SearchRow } from "./types";
 const PAGE = 12;
 const MAX_ROWS = 50; // search_listings caps p_limit at 50
 const DAY = 86_400_000;
+const numOrNull = (v: unknown) => (v == null ? null : Number(v));
 const isoAgo = (days: number) => new Date(Date.now() - days * DAY).toISOString();
 export const capacityOf = (p: Property) => p.rooms.reduce((a, r) => a + r.total_beds, 0);
 
@@ -66,12 +67,12 @@ async function runSearch(q: SearchQuery, limit: number) {
       area: r.area as SearchRow["area"],
       gender_policy: r.gender_policy as SearchRow["gender_policy"],
       facilities: (r.facilities ?? []) as SearchRow["facilities"],
-      min_rent: Number(r.min_rent),
-      max_rent: Number(r.max_rent),
+      min_rent: numOrNull(r.min_rent),
+      max_rent: numOrNull(r.max_rent),
       vacant_beds: Number(r.vacant_beds),
       room_types: (r.room_types ?? []) as SearchRow["room_types"],
-      min_area_sqft: Number(r.min_area_sqft),
-      max_area_sqft: Number(r.max_area_sqft),
+      min_area_sqft: numOrNull(r.min_area_sqft),
+      max_area_sqft: numOrNull(r.max_area_sqft),
       capacity: Number(r.capacity),
       distance_m: Number(r.distance_m),
       lat: Number(r.lat),
@@ -240,15 +241,37 @@ export async function allProperties() {
   return (rows ?? []).map(toProperty);
 }
 
-/** Admin-managed listings to confirm by phone, oldest confirmation first. */
+/** Listings whose owner gets no reminder emails (admin-managed, or no email address), oldest confirmation first. */
 export async function staleCallList() {
   const supabase = await supabaseServer();
   const rows = check(
     await supabase.from("properties").select(PROPERTY_SELECT)
-      .eq("status", "approved").eq("managed_by_admin", true).lt("last_confirmed_at", isoAgo(7))
+      .eq("status", "approved").lt("last_confirmed_at", isoAgo(7))
       .order("last_confirmed_at", { ascending: true }),
   );
-  return (rows ?? []).map(toProperty);
+  return (rows ?? []).map(toProperty).filter((p) => p.managed_by_admin || !p.owner_email);
+}
+
+export const USERS_SHOWN = 100;
+/** Accounts, newest first, matched on name, username, email or phone. */
+export async function adminUsers(search: string) {
+  const supabase = await supabaseServer();
+  let query = supabase.from("profiles").select("*, properties!properties_owner_id_fkey(id, title)", { count: "exact" })
+    .order("created_at", { ascending: false }).limit(USERS_SHOWN);
+  // Only characters that mean nothing in a PostgREST filter. "_" is a wildcard in LIKE, which is harmless here.
+  const term = search.replace(/[^\p{L}\p{M}\p{N}@._ -]/gu, "").trim().slice(0, 60);
+  if (term) {
+    const digits = term.replace(/[\s-]/g, "").replace(/^(0|94)(?=\d)/, ""); // phones are stored as +94…
+    const match = [`full_name.ilike."%${term}%"`, `username.ilike."%${term}%"`, `email.ilike."%${term}%"`];
+    if (/^\d{3,}$/.test(digits)) match.push(`phone.ilike."%${digits}%"`);
+    query = query.or(match.join(","));
+  }
+  const { data, error, count } = await query;
+  if (error) throw new Error(error.message);
+  return {
+    total: count ?? 0,
+    users: (data ?? []).map((r) => ({ ...toProfile(r), listings: (r.properties ?? []) as { id: string; title: string }[] })),
+  };
 }
 
 export type ReviewSignals = { accountAgeDays: number | null; contacted: boolean; otherReviews: number; sameDay: number };

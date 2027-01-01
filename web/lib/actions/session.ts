@@ -3,14 +3,13 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { clearAttempts, emailForUsername, tooManyAttempts } from "../auth";
+import { clearAttempts, createAccount, emailForUsername, tooManyAttempts } from "../auth";
 import { safeNext } from "../safe-next";
 import { currentUser } from "../session";
-import { supabaseAdmin } from "../supabase/admin";
 import { supabaseServer } from "../supabase/server";
 import { fieldErrors, formToObject, type FormState } from "../schemas";
 import { siteUrl } from "../site";
-import { passwordSchema, placeholderEmail, usernameSchema } from "../username";
+import { passwordSchema, usernameSchema } from "../username";
 
 const signUpSchema = z
   .object({ username: usernameSchema, password: passwordSchema, password2: z.string() })
@@ -21,26 +20,15 @@ export async function signUp(_: FormState, fd: FormData): Promise<FormState> {
   const parsed = signUpSchema.safeParse(formToObject(fd));
   if (!parsed.success) return fieldErrors(parsed.error);
   const { username, password } = parsed.data;
-  const taken: FormState = { errors: { username: ["That username is taken"] } };
 
   // A generous limit, because a whole hostel or campus can share one address.
   const ip = (await headers()).get("x-forwarded-for")?.split(",")[0].trim() || "unknown";
   if (await tooManyAttempts(`signup:${ip}`, 60, 60)) return { message: "Too many new accounts from this network. Please try again in an hour." };
 
-  const admin = supabaseAdmin();
-  const { data: existing, error: lookupError } = await admin.from("profiles").select("id").eq("username", username).maybeSingle();
-  if (lookupError) throw new Error(lookupError.message);
-  if (existing) return taken;
-  const email = placeholderEmail(username);
-  const { error } = await admin.auth.admin.createUser({ email, password, email_confirm: true });
-  if (error) {
-    if (error.code === "email_exists") return taken;
-    if (error.code === "weak_password") return { errors: { password: ["Choose a stronger password"] } };
-    console.error("[sign-up]", error.message);
-    return { message: "We couldn't create your account. Please try again." };
-  }
+  const account = await createAccount(username, password);
+  if ("failed" in account) return account.failed;
   const supabase = await supabaseServer();
-  const { error: signInError } = await supabase.auth.signInWithPassword({ email, password });
+  const { error: signInError } = await supabase.auth.signInWithPassword({ email: account.email, password });
   if (signInError) redirect("/login");
   revalidatePath("/", "layout");
   redirect(safeNext(fd.get("next") as string | null));

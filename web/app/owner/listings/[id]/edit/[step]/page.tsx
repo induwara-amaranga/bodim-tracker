@@ -36,7 +36,7 @@ export default async function EditStepPage({ params }: Props) {
   const next = `/owner/listings/${id}/edit/${STEPS[STEPS.indexOf(step) + 1] ?? "submit"}`;
 
   return (
-    <WizardShell p={p} step={step} title={TITLES[step]}>
+    <WizardShell p={p} step={step} title={TITLES[step]} isAdmin={user.role === "admin"}>
       {p.status === "approved" && step !== "submit" && (
         <Notice tone="blue" className="mb-5">This listing is live. Changes show on the site straight away.</Notice>
       )}

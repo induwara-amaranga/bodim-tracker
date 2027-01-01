@@ -6,7 +6,11 @@ import { supabaseServer } from "../supabase/server";
 import { supabaseAdmin } from "../supabase/admin";
 import { readConfirmToken } from "../token";
 import { notifyOwnerDecision, notifyOwnerNewReview, notifyOwnerVisibility, prepareDeletedNotice } from "../email";
-import type { FormState } from "../schemas";
+import { z } from "zod";
+import { createAccount } from "../auth";
+import { insertListing } from "../new-listing";
+import { fieldErrors, formToObject, quickListingSchema, type FormState } from "../schemas";
+import { passwordSchema, usernameSchema } from "../username";
 
 async function admin() {
   const user = await currentUser();
@@ -15,6 +19,58 @@ async function admin() {
 }
 const done = () => revalidatePath("/", "layout");
 const nowIso = () => new Date().toISOString();
+
+const loginSchema = z.object({ username: usernameSchema, password: passwordSchema, area: z.string().min(1, "Choose an area") });
+
+/** A housing unit from the basics, with a new login for its owner (or admin-managed with a claim code). */
+export async function quickAdd(_: FormState, fd: FormData): Promise<FormState> {
+  const supabase = await admin();
+  const values = formToObject(fd);
+  const withLogin = fd.get("account") === "new";
+  const listing = quickListingSchema.safeParse(values);
+  const login = withLogin ? loginSchema.safeParse(values) : null;
+  if (!listing.success || (login && !login.success)) { // show every mistake at once
+    const errors = { ...(listing.success ? {} : fieldErrors(listing.error).errors), ...(login && !login.success ? fieldErrors(login.error).errors : {}) };
+    return { errors, message: "Please fix the highlighted fields." };
+  }
+  const publish = fd.get("intent") === "publish";
+  const status = publish ? "approved" : "draft";
+
+  let ownerId: string | null = null;
+  if (login) {
+    const { username, password } = login.data!;
+    const account = await createAccount(username, password, listing.data.contact_name);
+    if ("failed" in account) return account.failed;
+    ownerId = account.id;
+    const { data: profile, error } = await supabaseAdmin().from("profiles")
+      .update({ role: "owner", full_name: listing.data.contact_name, phone: listing.data.phone }).eq("id", ownerId).select("id").maybeSingle();
+    const problem = error ?? (profile ? null : { message: "The account has no profile." });
+    if (problem) return undoAccount(ownerId, problem.message);
+  }
+  const made = await insertListing(supabase, listing.data, { ownerId, status });
+  if ("error" in made) return ownerId ? undoAccount(ownerId, made.error) : { message: made.error };
+  done();
+  redirect(publish ? `/admin/listings/${made.id}?created=1` : `/owner/listings/${made.id}/edit/rooms`);
+}
+
+/** Quick add failed half-way: remove the new login, so the admin can simply try again. */
+async function undoAccount(id: string, reason: string): Promise<FormState> {
+  const { error } = await supabaseAdmin().auth.admin.deleteUser(id);
+  return { message: error ? `The listing wasn't saved (${reason}), but the login was created. Use another username to try again.` : `Nothing was saved: ${reason}` };
+}
+
+/** Gives someone a new password, e.g. when they forgot theirs. Nobody can read the current one: only a hash is stored. */
+export async function setUserPassword(userId: string, _: FormState, fd: FormData): Promise<FormState> {
+  const supabase = await admin();
+  const password = passwordSchema.safeParse(fd.get("password") ?? "");
+  if (!password.success) return { errors: { password: password.error.issues.map((i) => i.message) } };
+  const { data: target } = await supabase.from("profiles").select("role").eq("id", userId).maybeSingle();
+  if (!target) return { message: "User not found." };
+  if (target.role === "admin") return { message: "Admins change their own password in Account settings." };
+  const { error } = await supabaseAdmin().auth.admin.updateUserById(userId, { password: password.data });
+  if (error) return error.code === "weak_password" ? { errors: { password: ["Choose a stronger password"] } } : { message: error.message };
+  return { ok: true, message: "Password changed. Tell them the new one." };
+}
 
 /** Approve / approve + verify / reject a listing (guide 10.7). Hiding a live one is setListingHidden(). */
 export async function reviewListing(id: string, _: FormState, fd: FormData): Promise<FormState> {
@@ -29,6 +85,8 @@ export async function reviewListing(id: string, _: FormState, fd: FormData): Pro
     patch = { status: "rejected", rejection_reason: reason };
   } else if (decision === "approve" || decision === "verify") {
     if (decision === "verify" && note.length < 5) return { errors: { verified_note: ["Say what you checked, e.g. 'Called owner, visited'"] } };
+    const { data: place } = await supabase.from("property_private").select("pin_set").eq("property_id", id).maybeSingle();
+    if (!place?.pin_set) return { message: "Mark the map location first (Edit → Location)." };
     patch = { status: "approved", rejection_reason: null, last_confirmed_at: nowIso(), reminder_sent_at: null };
     if (decision === "verify") Object.assign(patch, { verified_at: nowIso(), verified_note: note });
   } else {

@@ -1,7 +1,7 @@
 "use client";
-import { deleteListing, moderateReview, reviewListing, setListingHidden } from "@/lib/actions/admin";
+import { deleteListing, moderateReview, reviewListing, setListingHidden, setUserPassword } from "@/lib/actions/admin";
 import type { ListingStatus } from "@/lib/types";
-import { ActionForm, Field, SubmitButton } from "./forms";
+import { ActionForm, Field, FieldError, SubmitButton } from "./forms";
 import { Input, Textarea } from "./ui";
 
 export function ListingDecisionForm({ id, status, verified }: { id: string; status: ListingStatus; verified: boolean }) {
@@ -71,5 +71,18 @@ export function ReviewModerationForm({ id }: { id: string }) {
         <SubmitButton name="decision" value="reject" size="sm" variant="danger">Reject</SubmitButton>
       </div>
     </ActionForm>
+  );
+}
+
+export function SetPasswordForm({ id }: { id: string }) {
+  return (
+    <details>
+      <summary className="cursor-pointer text-sm font-medium text-brand-700 hover:underline">Change password</summary>
+      <ActionForm action={setUserPassword.bind(null, id)} resetOnSuccess className="mt-2 space-y-2">
+        <Input name="password" autoComplete="off" autoCapitalize="none" spellCheck={false} aria-label="New password" placeholder="At least 6 characters" />
+        <FieldError name="password" />
+        <SubmitButton size="sm" icon="key">Save password</SubmitButton>
+      </ActionForm>
+    </details>
   );
 }

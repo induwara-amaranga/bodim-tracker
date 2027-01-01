@@ -10,7 +10,7 @@ export const metadata: Metadata = pageMeta({
 });
 
 const steps = [
-  { icon: "edit", title: "Add your boarding", text: "Rooms, beds, price range, room size and photos. It takes about 10 minutes on your phone." },
+  { icon: "edit", title: "Add your boarding", text: "Start with your name, phone number, map location, how many people can stay, and boys or girls. Add prices, rooms and photos whenever you like." },
   { icon: "shield", title: "We check it", text: "We call you and check the location before your listing goes live, and add a Verified badge." },
   { icon: "whatsapp", title: "Students contact you", text: "Students message or call you directly. There's no commission and no booking fee." },
   { icon: "refresh", title: "Keep it up to date", text: "Once a week, tap \"still accurate\" or change the free beds. It takes a few seconds." },

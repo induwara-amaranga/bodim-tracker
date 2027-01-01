@@ -5,13 +5,14 @@ import { z } from "zod";
 import { currentUser } from "../session";
 import { supabaseServer } from "../supabase/server";
 import { supabaseAdmin } from "../supabase/admin";
-import { getProperty, universityId } from "../data";
+import { getProperty } from "../data";
+import { claimCode, insertListing, point } from "../new-listing";
 import { notifyAdminNewListing } from "../email";
 import { STEPS, type Step } from "../wizard";
 import {
-  contactStep, detailsStep, facilitiesStep, fieldErrors, formToObject, locationStep, roomSchema, type FormState,
+  contactStep, detailsStep, facilitiesStep, fieldErrors, formToObject, locationStep, quickListingSchema, roomSchema, unitBasicsSchema, type FormState,
 } from "../schemas";
-import { CAMPUS, maxRent, unitLimits } from "../constants";
+import { CAMPUS, defaultTitle, maxRent, UNIT_TYPE_LABEL, unitLimits } from "../constants";
 import type { ListingStatus, RoomStatus } from "../types";
 
 // ---------- helpers ----------
@@ -52,44 +53,30 @@ async function leaveAsDraft({ user, supabase }: Awaited<ReturnType<typeof manage
   done();
   redirect(user.role === "admin" ? `/admin/listings/${id}` : "/owner?draft=1");
 }
-const point = (lat: number, lng: number) => `SRID=4326;POINT(${lng} ${lat})`;
 const nowIso = () => new Date().toISOString();
 
-function claimCode() {
-  const abc = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // no 0/O/1/I
-  return "PDN-" + Array.from(crypto.getRandomValues(new Uint8Array(4)), (b) => abc[b % abc.length]).join("");
-}
-
 // ---------- wizard ----------
+/** An owner's new housing unit from the short form. "Submit now" sends it for review; otherwise they carry on with the other steps. */
 export async function createListing(_: FormState, fd: FormData): Promise<FormState> {
   const { user, supabase } = await manager();
-  const parsed = detailsStep.safeParse(formToObject(fd));
+  if (user.role === "admin") redirect("/admin/quick-add"); // admins choose whose listing it is there
+  const parsed = quickListingSchema.safeParse(formToObject(fd));
   if (!parsed.success) return fieldErrors(parsed.error);
-  const isAdmin = user.role === "admin";
-  const { data, error } = await supabase
-    .from("properties")
-    .insert({
-      ...parsed.data,
-      description: parsed.data.description ?? null,
-      university_id: await universityId(),
-      owner_id: isAdmin ? null : user.id,
-      managed_by_admin: isAdmin,
-      status: "draft",
-    })
-    .select("id")
-    .single();
-  if (error) return { message: error.message };
-  if (wantsDraft(fd)) return leaveAsDraft({ user, supabase }, data.id, "draft");
+  const submit = fd.get("intent") === "publish";
+  const made = await insertListing(supabase, parsed.data, { ownerId: user.id, status: submit ? "pending" : "draft" });
+  if ("error" in made) return { message: made.error };
+  if (submit) await notifyAdminNewListing(made.id, made.title).catch(() => {});
   done();
-  nextStep(data.id, "details");
-  return {};
+  redirect(submit ? "/owner?submitted=1" : `/owner/listings/${made.id}/edit/rooms`);
 }
 
 export async function saveDetails(id: string, _: FormState, fd: FormData): Promise<FormState> {
   const { user, supabase, p } = await managed(id);
   const parsed = detailsStep.safeParse(formToObject(fd));
   if (!parsed.success) return fieldErrors(parsed.error);
-  const { error } = await supabase.from("properties").update({ ...parsed.data, description: parsed.data.description ?? null }).eq("id", id);
+  const { error } = await supabase.from("properties").update({
+    ...parsed.data, title: parsed.data.title ?? defaultTitle(parsed.data.gender_policy, parsed.data.area), description: parsed.data.description ?? null,
+  }).eq("id", id);
   if (error) return { message: error.message };
   if (wantsDraft(fd)) return leaveAsDraft({ user, supabase }, id, p.status);
   done();
@@ -146,7 +133,7 @@ export async function saveContact(id: string, _: FormState, fd: FormData): Promi
 export async function saveLocation(id: string, _: FormState, fd: FormData): Promise<FormState> {
   const { user, supabase, p } = await managed(id);
   if (!fd.get("lat") || !fd.get("lng")) {
-    if (wantsDraft(fd)) { // the pin can wait
+    if (wantsDraft(fd) && !p.pin_set) { // an unfinished draft may still leave the pin for later
       const rest = locationStep.pick({ address_hint: true, show_exact_location: true }).safeParse(formToObject(fd));
       if (!rest.success) return fieldErrors(rest.error);
       const { error } = await supabase.from("properties")
@@ -189,6 +176,7 @@ export async function saveRoom(id: string, roomId: string | null, _: FormState, 
   if (!parsed.success) return fieldErrors(parsed.error);
   const data = {
     ...parsed.data,
+    label: parsed.data.label ?? p.rooms.find((x) => x.id === roomId)?.label ?? `${UNIT_TYPE_LABEL[parsed.data.unit_type]} ${p.rooms.length + 1}`,
     rent_note: parsed.data.rent_note ?? null,
     sanitary_note: parsed.data.sanitary_note ?? null,
     special_notice: parsed.data.special_notice ?? null,
@@ -271,9 +259,9 @@ export async function saveAsDraft(id: string): Promise<FormState> {
 export async function submitForReview(id: string): Promise<FormState> {
   const { user, supabase, p } = await managed(id);
   const missing = [
-    !p.contact && "contact details and costs",
+    !p.contact && "the contact name and phone number",
     !p.pin_set && "the map pin",
-    !p.rooms.length && "at least one bodim unit with a price range and size",
+    !p.rooms.length && "at least one bodim unit with its capacity",
   ].filter(Boolean);
   if (missing.length) return { message: `Please add ${missing.join(", ")}.` };
   const isAdmin = user.role === "admin";
@@ -315,20 +303,7 @@ export async function setRoomStatus(roomId: string, status: RoomStatus) {
 /** Capacity, available places, floor area and price of one bodim unit. */
 export async function updateUnitBasics(roomId: string, _: FormState, fd: FormData): Promise<FormState> {
   const { supabase, r } = await roomOf(roomId);
-  const maxPrice = maxRent(r.rent_basis ?? "person");
-  const limits = unitLimits(r.unit_type ?? "room");
-  const price = z.coerce.number().int().min(1000, "Enter a price").max(maxPrice, "That price is too high");
-  const parsed = z.object({
-    total_beds: z.coerce.number().int().min(1, "At least 1 person").max(limits.beds, `At most ${limits.beds} people`),
-    vacant_beds: z.coerce.number().int().min(0),
-    floor_area_sqft: z.coerce.number().int().min(30, "Enter the size in sq ft").max(limits.area, `At most ${limits.area} sq ft`),
-    rent_min: price,
-    rent_max: price,
-    rent_note: z.string().trim().max(120).optional(),
-  })
-    .refine((v) => v.rent_max >= v.rent_min, { path: ["rent_max"], message: "Max must be at least min" })
-    .refine((v) => v.vacant_beds <= v.total_beds, { path: ["vacant_beds"], message: "More than the capacity" })
-    .safeParse(formToObject(fd));
+  const parsed = unitBasicsSchema(unitLimits(r.unit_type ?? "room"), maxRent(r.rent_basis ?? "person")).safeParse(formToObject(fd));
   if (!parsed.success) return fieldErrors(parsed.error);
   const v = parsed.data;
   const status: RoomStatus = v.vacant_beds === 0 ? "occupied" : r.status === "reserved" ? "reserved" : "available";

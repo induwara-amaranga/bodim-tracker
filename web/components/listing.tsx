@@ -179,13 +179,14 @@ export function ListingCard({ row, nearPin }: { row: SearchRow; nearPin?: boolea
           </p>
         </div>
         <p className="text-lg font-semibold text-slate-900">
-          {priceRange(row.min_rent, row.max_rent)} <span className="text-sm font-normal text-slate-500">/ month per person</span>
+          {row.min_rent == null ? <span className="text-base font-medium text-slate-600">Ask the owner for the price</span>
+            : <>{priceRange(row.min_rent, row.max_rent)} <span className="text-sm font-normal text-slate-500">/ month per person</span></>}
         </p>
         <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-slate-600">
           <span className="flex items-center gap-1 font-medium text-green-700">
             <Icon name="bed" className="size-4" /> {row.vacant_beds} bed{row.vacant_beds === 1 ? "" : "s"} free
           </span>
-          <span className="flex items-center gap-1"><Icon name="ruler" className="size-4" /> {types} · {sqftRange(row.min_area_sqft, row.max_area_sqft)}</span>
+          <span className="flex items-center gap-1"><Icon name="ruler" className="size-4" /> {[types, sqftRange(row.min_area_sqft, row.max_area_sqft)].filter(Boolean).join(" · ")}</span>
           <span className="flex items-center gap-1"><Icon name="users" className="size-4" /> Up to {row.capacity} people</span>
         </div>
         <div className="mt-auto pt-1">

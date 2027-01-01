@@ -3,19 +3,24 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { capacityOf, contactStats, getProperty } from "@/lib/data";
 import { removeVerification } from "@/lib/actions/admin";
-import { BILL_LABEL, GENDER_LABEL, RENT_BASIS_LABEL, unitLabel } from "@/lib/constants";
-import { displayPhone, lkr, priceRange, shortDate, timeAgo } from "@/lib/format";
+import { billLabel, GENDER_LABEL, unitLabel } from "@/lib/constants";
+import { displayPhone, lkr, shortDate, timeAgo } from "@/lib/format";
+import { missingDetails } from "@/lib/wizard";
 import { DeleteListingForm, ListingDecisionForm, VisibilityForm } from "@/components/admin-forms";
-import { FacilityList, FreshnessBadge, PhotoTile, StatusBadge, UnitFeatures } from "@/components/listing";
+import { FacilityList, FreshnessBadge, PhotoTile, StatusBadge, UnitFeatures, UnitFreshness } from "@/components/listing";
+import { MarkUpdatedButton, NoChangesButton, RoomStatusPicker, UnitQuickEditor, VacancyStepper } from "@/components/owner-controls";
 import { ListingMap } from "@/components/map/lazy";
 import { Icon } from "@/components/icons";
 import { Badge, ButtonLink, Card, CardHeader, Notice, PageHeader, buttonClass } from "@/components/ui";
 
 export const metadata: Metadata = { title: "Review listing" };
 
-export default async function AdminListing({ params }: { params: Promise<{ id: string }> }) {
+export default async function AdminListing({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ created?: string }> }) {
   const p = await getProperty((await params).id);
   if (!p) notFound();
+  const { created } = await searchParams;
+  const missing = missingDetails(p);
+  const account = p.owner_username ?? p.owner_email;
   const stats = await contactStats(p.id);
 
   return (
@@ -26,11 +31,24 @@ export default async function AdminListing({ params }: { params: Promise<{ id: s
         description={<span className="flex flex-wrap items-center gap-2"><StatusBadge status={p.status} />{p.verified_at && <Badge tone="brand" icon="shield">Verified {shortDate(p.verified_at)}</Badge>}{p.status === "approved" && <FreshnessBadge at={p.last_confirmed_at} long />}</span>}
         action={
           <>
+            {p.status === "approved" && <MarkUpdatedButton id={p.id} title={p.title} />}
             <ButtonLink href={`/owner/listings/${p.id}/edit/details`} variant="secondary" size="sm"><Icon name="edit" className="size-4" /> Edit</ButtonLink>
             <ButtonLink href={`/listing/${p.id}`} variant="secondary" size="sm">Public page</ButtonLink>
           </>
         }
       />
+      {created && (
+        <Notice tone="green" className="mb-4">
+          Saved and live. {p.owner_username && <>The owner signs in as <strong>{p.owner_username}</strong>. If they forget the password, change it on the <Link href={`/admin/users?q=${p.owner_username}`} className="font-medium underline">Users page</Link>.</>}
+          {p.claim_code && <>To manage it themselves later, the owner needs the claim code <strong className="font-mono">{p.claim_code}</strong>.</>}
+        </Notice>
+      )}
+      {missing.length > 0 && (
+        <Notice tone="blue" className="mb-4">
+          Not filled in yet:{" "}
+          {missing.map((m, i) => <span key={m.label}>{i > 0 && ", "}<Link href={`/owner/listings/${p.id}/edit/${m.step}`} className="font-medium underline">{m.label}</Link></span>)}
+        </Notice>
+      )}
       <div className="grid gap-6 lg:grid-cols-[1fr_340px]">
         <div className="space-y-6">
           <Card className="p-5">
@@ -41,20 +59,24 @@ export default async function AdminListing({ params }: { params: Promise<{ id: s
             <dl className="mt-4 grid gap-2 text-sm sm:grid-cols-2">
               <div><dt className="text-slate-500">Area</dt><dd>{p.area}{p.address_hint && ` · ${p.address_hint}`}</dd></div>
               <div><dt className="text-slate-500">Who</dt><dd>{GENDER_LABEL[p.gender_policy]} · holds {capacityOf(p)} people</dd></div>
-              <div><dt className="text-slate-500">Advance</dt><dd>{p.advance_amount ? lkr(p.advance_amount) : "None"}</dd></div>
-              <div><dt className="text-slate-500">Bills</dt><dd>Electricity: {BILL_LABEL[p.electricity]} · Water: {BILL_LABEL[p.water]}</dd></div>
+              <div><dt className="text-slate-500">Advance</dt><dd>{p.advance_amount == null ? "Not given yet" : p.advance_amount ? lkr(p.advance_amount) : "None"}</dd></div>
+              <div><dt className="text-slate-500">Bills</dt><dd>Electricity: {billLabel(p.electricity)} · Water: {billLabel(p.water)}</dd></div>
             </dl>
           </Card>
 
           <Card>
-            <CardHeader title="Bodim units" />
+            <CardHeader title="Bodim units" action={<ButtonLink href={`/owner/listings/${p.id}/edit/rooms`} variant="secondary" size="sm"><Icon name="edit" className="size-4" /> Edit units</ButtonLink>} />
             <ul className="divide-y divide-slate-100 text-sm">
               {p.rooms.length === 0 && <li className="px-5 py-3 text-slate-500">No bodim units.</li>}
               {p.rooms.map((r) => (
-                <li key={r.id} className="flex flex-wrap justify-between gap-2 px-5 py-3">
-                  <span><strong className="font-medium">{r.label}</strong> · {unitLabel(r)} · {r.total_beds} beds ({r.vacant_beds} free) · {r.floor_area_sqft} sq ft</span>
-                  <span className="font-medium">{priceRange(r.rent_min, r.rent_max)} {RENT_BASIS_LABEL[r.rent_basis]}</span>
-                  <UnitFeatures unit={r} className="w-full" />
+                <li key={r.id} className="space-y-2 px-5 py-3">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <span><strong className="font-medium">{r.label}</strong> · {unitLabel(r)} · {r.total_beds} bed{r.total_beds === 1 ? "" : "s"}</span>
+                    <div className="flex flex-wrap items-center gap-3"><RoomStatusPicker room={r} /><VacancyStepper room={r} /></div>
+                  </div>
+                  <UnitQuickEditor room={r} />
+                  <UnitFeatures unit={r} />
+                  <div className="flex flex-wrap items-center gap-2"><UnitFreshness at={r.confirmed_at} /><NoChangesButton room={r} /></div>
                 </li>
               ))}
             </ul>
@@ -62,9 +84,9 @@ export default async function AdminListing({ params }: { params: Promise<{ id: s
 
           <Card className="p-5">
             <h2 className="mb-3 font-semibold">Exact location (private)</h2>
-            <ListingMap point={[p.lat, p.lng]} approximate={false} />
+            {p.pin_set && <ListingMap point={[p.lat, p.lng]} approximate={false} />}
             <p className="mt-2 text-xs text-slate-500">
-              {p.pin_set ? `${p.lat.toFixed(5)}, ${p.lng.toFixed(5)}` : "Pin not set yet."} · Public map shows {p.show_exact_location ? "the exact pin" : "an approximate area"}.
+              {p.pin_set ? `${p.lat.toFixed(5)}, ${p.lng.toFixed(5)} · Public map shows ${p.show_exact_location ? "the exact pin" : "an approximate area"}.` : "Pin not set yet. Students see no map for this listing."}
             </p>
           </Card>
 
@@ -88,7 +110,7 @@ export default async function AdminListing({ params }: { params: Promise<{ id: s
               </>
             ) : <p className="text-sm text-slate-500">No contact details yet.</p>}
             <dl className="mt-4 space-y-1 border-t border-slate-100 pt-3 text-sm">
-              <div className="flex justify-between"><dt className="text-slate-500">Account</dt><dd>{p.managed_by_admin ? "Admin-managed" : p.owner_name ?? "–"}</dd></div>
+              <div className="flex justify-between"><dt className="text-slate-500">Account</dt><dd>{p.managed_by_admin ? "Admin-managed" : account ? <Link href={`/admin/users?q=${encodeURIComponent(account)}`} className="font-medium text-brand-700 hover:underline">{p.owner_name}</Link> : "–"}</dd></div>
               {p.claim_code && <div className="flex justify-between"><dt className="text-slate-500">Claim code</dt><dd className="font-mono font-semibold">{p.claim_code}</dd></div>}
               <div className="flex justify-between"><dt className="text-slate-500">Created</dt><dd>{timeAgo(p.created_at)}</dd></div>
               <div className="flex justify-between"><dt className="text-slate-500">Contact taps (30d)</dt><dd>{stats.whatsapp + stats.call}</dd></div>

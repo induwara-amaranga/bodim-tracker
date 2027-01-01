@@ -4,7 +4,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { approvedReviews, capacityOf, getListingForViewer, getProperty, myReviews } from "@/lib/data";
 import { currentUser } from "@/lib/session";
-import { BILL_LABEL, CAMPUS, RENT_BASIS_LABEL, unitLabel } from "@/lib/constants";
+import { BILL_LABEL, billLabel, CAMPUS, RENT_BASIS_LABEL, unitLabel } from "@/lib/constants";
 import { cn, distanceLabel, freshness, haversine, lkr, priceRange, publicPoint, rentRange, shortDate, walkMinutes } from "@/lib/format";
 import { areaPath, breadcrumbJsonLd, freeBeds, isLive, listingDescription, listingJsonLd, listingTitle, pageMeta } from "@/lib/seo";
 import type { Property, Review } from "@/lib/types";
@@ -38,7 +38,7 @@ export default async function ListingPage({ params, searchParams }: Props) {
   if (!p) notFound();
 
   const point = publicPoint(p.lat, p.lng, p.show_exact_location);
-  const distance = haversine(point, CAMPUS);
+  const distance = p.pin_set ? haversine(point, CAMPUS) : null;
   const [reviews, mine] = await Promise.all([approvedReviews(p.id), user?.role === "student" ? myReviews(p.id, user.id) : []]);
   const free = freeBeds(p);
   const isManager = user && (user.role === "admin" || p.owner_id === user.id);
@@ -87,7 +87,7 @@ export default async function ListingPage({ params, searchParams }: Props) {
             <h1 className="mt-2 text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">{p.title}</h1>
             <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-slate-600">
               <span className="flex items-center gap-1"><Icon name="pin" className="size-4" /> {p.area}{p.address_hint && ` · ${p.address_hint}`}</span>
-              <span className="flex items-center gap-1"><Icon name="walk" className="size-4" /> {distanceLabel(distance)} from campus, ~{walkMinutes(distance)} min walk</span>
+              {distance != null && <span className="flex items-center gap-1"><Icon name="walk" className="size-4" /> {distanceLabel(distance)} from campus, ~{walkMinutes(distance)} min walk</span>}
             </p>
             <RatingInline avg={p.rating_avg} count={p.rating_count} className="mt-2" />
           </div>
@@ -96,7 +96,7 @@ export default async function ListingPage({ params, searchParams }: Props) {
             <Fact icon="bed" label="Free beds" value={String(free)} highlight />
             <Fact icon="users" label="Boarding holds" value={`${capacityOf(p)} people`} />
             <Fact icon="building" label="Bodim units" value={String(p.rooms.length)} />
-            <Fact icon="calendar" label="Advance" value={p.advance_amount ? lkr(p.advance_amount) : "None"} />
+            <Fact icon="calendar" label="Advance" value={p.advance_amount == null ? "Not given yet" : p.advance_amount ? lkr(p.advance_amount) : "None"} />
           </div>
 
           {p.description && <p className="whitespace-pre-line text-slate-700">{p.description}</p>}
@@ -127,17 +127,17 @@ export default async function ListingPage({ params, searchParams }: Props) {
           <Card className="p-5">
             <div className="mb-3 flex items-center justify-between">
               <h2 className="font-semibold text-slate-900">Location</h2>
-              <a
+              {p.pin_set && <a
                 href={`https://www.google.com/maps/search/?api=1&query=${point[0]},${point[1]}`}
                 target="_blank"
                 rel="noreferrer"
                 className="inline-flex items-center gap-1 text-sm font-medium text-brand-700 hover:underline"
               >
                 Open in Google Maps <Icon name="external" className="size-3.5" />
-              </a>
+              </a>}
             </div>
-            <ListingMap point={point} approximate={!p.show_exact_location} />
-            {!p.show_exact_location && <p className="mt-2 text-xs text-slate-500">The owner shows an approximate area (about 250 m). Ask them for the exact address.</p>}
+            {p.pin_set ? <ListingMap point={point} approximate={!p.show_exact_location} /> : <p className="text-sm text-slate-500">Not marked on the map yet. Ask the owner for directions.</p>}
+            {p.pin_set && !p.show_exact_location && <p className="mt-2 text-xs text-slate-500">The owner shows an approximate area (about 250 m). Ask them for the exact address.</p>}
           </Card>
 
           <Card id="reviews" className="p-5">
@@ -162,8 +162,8 @@ export default async function ListingPage({ params, searchParams }: Props) {
         <aside className="space-y-4 lg:sticky lg:top-20 lg:self-start">
           <Card className="p-5">
             <p className="text-sm text-slate-500">{rent.label}</p>
-            <p className="text-2xl font-bold text-slate-900">{rent.range ? priceRange(rent.range.min, rent.range.max) : "–"}</p>
-            <p className="text-sm text-slate-500">per month · {free} bed{free === 1 ? "" : "s"} free</p>
+            <p className="text-2xl font-bold text-slate-900">{rent.range ? priceRange(rent.range.min, rent.range.max) : "Ask the owner"}</p>
+            <p className="text-sm text-slate-500">{rent.range && "per month · "}{free} bed{free === 1 ? "" : "s"} free</p>
             <div className="mt-4">{p.status === "approved" ? <ContactButtons id={p.id} title={p.title} /> : <p className="text-sm text-slate-500">Contact buttons appear once the listing is live.</p>}</div>
             <p className="mt-3 text-xs text-slate-500">
               Never pay an advance before visiting. <Link href="/safety" className="underline">Safety tips</Link>
@@ -205,9 +205,10 @@ function Fact({ icon, label, value, highlight }: { icon: Parameters<typeof Icon>
 
 /** Per person, unless every unit is priced as a whole. */
 function rentSummary(p: Property) {
-  const whole = p.rooms.length > 0 && p.rooms.every((r) => r.rent_basis === "unit");
+  const priced = p.rooms.flatMap((r) => (r.rent_min != null && r.rent_max != null ? [{ basis: r.rent_basis, min: r.rent_min, max: r.rent_max }] : []));
+  const whole = priced.length > 0 && priced.every((r) => r.basis === "unit");
   return whole
-    ? { label: p.rooms.length === 1 ? "Rent for the whole unit" : "Rent per unit", range: { min: Math.min(...p.rooms.map((r) => r.rent_min)), max: Math.max(...p.rooms.map((r) => r.rent_max)) } }
+    ? { label: p.rooms.length === 1 ? "Rent for the whole unit" : "Rent per unit", range: { min: Math.min(...priced.map((r) => r.min)), max: Math.max(...priced.map((r) => r.max)) } }
     : { label: "Rent per person", range: rentRange(p.rooms) };
 }
 
@@ -246,10 +247,10 @@ function RoomsTable({ p, reviews, canRate }: { p: Property; reviews: Review[]; c
                   <p className="text-xs text-slate-500">from {shortDate(r.available_from)}</p>
                 )}
               </td>
-              <td className="px-3 py-3 whitespace-nowrap">{r.floor_area_sqft} sq ft</td>
+              <td className="px-3 py-3 whitespace-nowrap">{r.floor_area_sqft ? `${r.floor_area_sqft} sq ft` : "–"}</td>
               <td className="px-5 py-3">
                 <p className="whitespace-nowrap font-medium text-slate-900">{priceRange(r.rent_min, r.rent_max)}</p>
-                <p className="text-xs text-slate-500">{RENT_BASIS_LABEL[r.rent_basis]}</p>
+                {r.rent_min != null && <p className="text-xs text-slate-500">{RENT_BASIS_LABEL[r.rent_basis]}</p>}
                 {r.rent_note && <p className="text-xs text-slate-500">{r.rent_note}</p>}
               </td>
             </tr>
@@ -280,12 +281,12 @@ function CostBreakdown({ p }: { p: Property }) {
     const text = all(true) ? BILL_LABEL.included
       : units.includes(true) && units.includes(false) ? "Included for some units only (see each one above)"
       : all(false) && policy === "included" ? BILL_LABEL.separate
-      : BILL_LABEL[policy];
+      : billLabel(policy);
     return `${text}${note ? `: ${note}` : ""}`;
   };
   const rows: [string, string][] = [
-    [label, range ? `${priceRange(range.min, range.max)} / month (see each unit above)` : "–"],
-    ["Advance", p.advance_amount ? `${lkr(p.advance_amount)}${p.advance_months ? ` (${p.advance_months} months)` : ""}` : "None"],
+    [label, range ? `${priceRange(range.min, range.max)} / month (see each unit above)` : "Not given yet"],
+    ["Advance", p.advance_amount == null ? "Not given yet" : p.advance_amount ? `${lkr(p.advance_amount)}${p.advance_months ? ` (${p.advance_months} months)` : ""}` : "None"],
     ["Electricity", bill(p.electricity, p.rooms.map((r) => r.electricity_included), p.electricity_note)],
     ["Water", bill(p.water, p.rooms.map((r) => r.water_included), p.water_note)],
     ["Other", p.other_charges ?? "None"],
@@ -298,7 +299,7 @@ function CostBreakdown({ p }: { p: Property }) {
           <dd className="text-slate-800">{v}</dd>
         </div>
       ))}
-      {range && (
+      {range && p.advance_amount != null && (
         <div className="grid grid-cols-[140px_1fr] gap-3 bg-slate-50 px-5 py-3">
           <dt className="font-semibold text-slate-900">To move in</dt>
           <dd className="font-semibold text-slate-900">

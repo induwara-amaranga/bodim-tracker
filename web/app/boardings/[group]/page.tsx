@@ -42,6 +42,7 @@ export default async function AreaPage({ params }: Props) {
   const found = await load((await params).group);
   if (!found) notFound();
   const { name, heading, where, path, filter, rows } = found;
+  const prices = rows.flatMap((r) => (r.min_rent != null && r.max_rent != null ? [r.min_rent, r.max_rent] : []));
   const beds = rows.reduce((n, r) => n + r.vacant_beds, 0);
   return (
     <div className="mx-auto max-w-4xl px-4 py-10">
@@ -53,9 +54,9 @@ export default async function AreaPage({ params }: Props) {
       {rows.length ? (
         <>
           <p className="mt-3 text-lg text-slate-600">
-            {rows.length} boarding{rows.length === 1 ? " has" : "s have"} {beds} free bed{beds === 1 ? "" : "s"} {where} right now. Rent is{" "}
-            {priceRange(Math.min(...rows.map((r) => r.min_rent)), Math.max(...rows.map((r) => r.max_rent)))} a month per person, and the closest is{" "}
-            {distanceLabel(Math.min(...rows.map((r) => r.distance_m)))} from the University of Peradeniya in a straight line.
+            {rows.length} boarding{rows.length === 1 ? " has" : "s have"} {beds} free bed{beds === 1 ? "" : "s"} {where} right now.
+            {prices.length > 0 && ` Rent is ${priceRange(Math.min(...prices), Math.max(...prices))} a month per person.`}
+            {` The closest is ${distanceLabel(Math.min(...rows.map((r) => r.distance_m)))} from the University of Peradeniya in a straight line.`}
           </p>
           <div className="mt-6 grid gap-4">{rows.map((row) => <ListingCard key={row.id} row={row} />)}</div>
           <ButtonLink href={`/search${toSearchString(filter)}`} variant="secondary" className="mt-6">Filter these boardings</ButtonLink>
