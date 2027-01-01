@@ -3,6 +3,8 @@ import { cache } from "react";
 import { createClient } from "@supabase/supabase-js";
 import { supabaseAdmin } from "./supabase/admin";
 import { supabaseServer } from "./supabase/server";
+import type { FormState } from "./schemas";
+import { placeholderEmail } from "./username";
 
 /** Counts this attempt and says whether there have been too many. Counting first means parallel guesses can't slip through. */
 export async function tooManyAttempts(key: string, max: number, minutes: number) {
@@ -22,6 +24,22 @@ export async function emailForUsername(username: string) {
   if (error) throw new Error(error.message);
   if (!data) return null;
   return (await db.auth.admin.getUserById(data.id)).data.user?.email ?? null;
+}
+
+/** Creates a username + password account. SQL adds its profile (handle_new_user). */
+export async function createAccount(username: string, password: string, full_name?: string): Promise<{ id: string; email: string } | { failed: FormState }> {
+  const taken = { failed: { errors: { username: ["That username is taken"] } } };
+  const admin = supabaseAdmin();
+  const { data: existing, error: lookupError } = await admin.from("profiles").select("id").eq("username", username).maybeSingle();
+  if (lookupError) throw new Error(lookupError.message);
+  if (existing) return taken;
+  const email = placeholderEmail(username);
+  const { data, error } = await admin.auth.admin.createUser({ email, password, email_confirm: true, user_metadata: full_name ? { full_name } : undefined });
+  if (!error) return { id: data.user.id, email };
+  if (error.code === "email_exists") return taken;
+  if (error.code === "weak_password") return { failed: { errors: { password: ["Choose a stronger password"] } } };
+  console.error("[create account]", error.message);
+  return { failed: { message: "We couldn't create the account. Please try again." } };
 }
 
 /** Checks a password without touching the current session's cookies. */

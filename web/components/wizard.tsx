@@ -1,23 +1,23 @@
 "use client";
 import { useRef, useState, useTransition } from "react";
 import {
-  addPhotoRow, continueFromPhotos, createListing, deletePhoto, deleteRoom, movePhoto, saveAsDraft, saveContact, saveDetails,
+  addPhotoRow, continueFromPhotos, deletePhoto, deleteRoom, movePhoto, saveAsDraft, saveContact, saveDetails,
   saveFacilities, saveLocation, saveRoom,
 } from "@/lib/actions/owner";
 import { compressImage } from "@/lib/compress";
 import { supabaseBrowser } from "@/lib/supabase/client";
-import { AREAS, CAMPUS, FACILITIES, FACILITY_KEYS, maxRent, RENT_BASES, RENT_BASIS_LABEL, SANITARY_LABEL, SANITARY_TYPES, UNIT_TYPE_LABEL, UNIT_TYPES, unitLabel, unitLimits, type RentBasis, type UnitType } from "@/lib/constants";
+import { AREAS, FACILITIES, FACILITY_KEYS, maxRent, RENT_BASES, RENT_BASIS_LABEL, SANITARY_LABEL, SANITARY_TYPES, UNIT_TYPE_LABEL, UNIT_TYPES, unitLabel, unitLimits, type RentBasis, type UnitType } from "@/lib/constants";
 import { cn, displayPhone, lkr, priceRange } from "@/lib/format";
-import type { LatLng, ListingStatus, Property, Room } from "@/lib/types";
+import type { ListingStatus, Property, Room } from "@/lib/types";
 import { ActionForm, Field, FieldError, Spinner, SubmitButton } from "./forms";
 import { Icon } from "./icons";
 import { PhotoTile, UnitFeatures } from "./listing";
-import { PinPicker } from "./map/lazy";
+import { PinField } from "./pin-field";
 import { Button, Card, Input, Label, Notice, Select, Textarea } from "./ui";
 
 const today = () => new Date().toISOString().slice(0, 10);
 
-function Choice({ name, options, defaultValue }: { name: string; options: { value: string; label: string; hint?: string }[]; defaultValue?: string }) {
+export function Choice({ name, options, defaultValue }: { name: string; options: { value: string; label: string; hint?: string }[]; defaultValue?: string }) {
   return (
     <div className="grid gap-2 sm:grid-cols-3">
       {options.map((o) => (
@@ -48,27 +48,26 @@ export function SaveAsDraftForm({ p }: { p: Property }) {
 }
 
 // ---------- Step 1: details ----------
-export function DetailsForm({ p }: { p?: Property }) {
+export function DetailsForm({ p }: { p: Property }) {
   return (
-    <ActionForm action={p ? saveDetails.bind(null, p.id) : createListing} className="space-y-5">
-      <Field name="title" label="Housing unit name" hint="The house or building, e.g. Lakeview Boarding House">
-        <Input id="title" name="title" defaultValue={p?.title} maxLength={80} />
+    <ActionForm action={saveDetails.bind(null, p.id)} className="space-y-5">
+      <Field name="title" label="Housing unit name" optional hint="The house or building, e.g. Lakeview Boarding House. Leave it empty and we write one.">
+        <Input id="title" name="title" defaultValue={p.title} maxLength={80} />
       </Field>
       <Field name="area" label="Area">
-        <Select id="area" name="area" defaultValue={p?.area ?? ""}>
-          <option value="" disabled>Choose an area</option>
+        <Select id="area" name="area" defaultValue={p.area}>
           {AREAS.map((a) => <option key={a}>{a}</option>)}
         </Select>
       </Field>
       <div>
         <Label>Who can stay?</Label>
-        <Choice name="gender_policy" defaultValue={p?.gender_policy} options={[
+        <Choice name="gender_policy" defaultValue={p.gender_policy} options={[
           { value: "male", label: "Boys only" }, { value: "female", label: "Girls only" }, { value: "mixed", label: "Mixed", hint: "Boys and girls" },
         ]} />
         <FieldError name="gender_policy" />
       </div>
       <Field name="description" label="Description" optional hint="What makes it a good place to stay? Distance to faculties, bus routes, quietness…">
-        <Textarea id="description" name="description" rows={4} defaultValue={p?.description} />
+        <Textarea id="description" name="description" rows={4} defaultValue={p.description} />
       </Field>
       <div className="flex flex-wrap gap-2">
         <SubmitButton icon="arrowRight">Save and continue</SubmitButton>
@@ -99,10 +98,10 @@ export function ContactForm({ p }: { p: Property }) {
       </section>
       <section className="space-y-4 border-t border-slate-100 pt-5">
         <h3 className="font-semibold text-slate-900">Costs</h3>
-        <p className="-mt-2 text-sm text-slate-500">You&apos;ll add the monthly price range for each bodim unit in the Bodim units step, and say there if food, water or electricity is included.</p>
+        <p className="-mt-2 text-sm text-slate-500">Leave anything you don&apos;t know yet empty. You&apos;ll add the monthly price range for each bodim unit in the Bodim units step, and say there if food, water or electricity is included.</p>
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field name="advance_amount" label="Advance (Rs.)" hint="0 if you don't take an advance">
-            <Input id="advance_amount" name="advance_amount" type="number" min={0} step={1000} defaultValue={p.advance_amount || ""} />
+          <Field name="advance_amount" label="Advance (Rs.)" optional hint="0 if there's no advance">
+            <Input id="advance_amount" name="advance_amount" type="number" min={0} step={1000} defaultValue={p.advance_amount ?? ""} />
           </Field>
           <Field name="advance_months" label="That's how many months' rent?" optional>
             <Input id="advance_months" name="advance_months" type="number" min={0} max={12} step={0.5} defaultValue={p.advance_months ?? ""} />
@@ -111,7 +110,8 @@ export function ContactForm({ p }: { p: Property }) {
         {(["electricity", "water"] as const).map((k) => (
           <div key={k} className="grid gap-4 sm:grid-cols-[200px_1fr]">
             <Field name={k} label={k === "electricity" ? "Electricity" : "Water"}>
-              <Select id={k} name={k} defaultValue={p[k]}>
+              <Select id={k} name={k} defaultValue={p[k] ?? ""}>
+                <option value="">Not sure yet</option>
                 <option value="included">Included in rent</option>
                 <option value="separate">Paid separately</option>
                 <option value="fixed">Fixed monthly charge</option>
@@ -136,27 +136,9 @@ export function ContactForm({ p }: { p: Property }) {
 
 // ---------- Step 3: location ----------
 export function LocationForm({ p }: { p: Property }) {
-  const [pos, setPos] = useState<LatLng>(p.pin_set ? [p.lat, p.lng] : CAMPUS);
-  const [picked, setPicked] = useState(p.pin_set); // the campus default is not a real location
-  const pick = (at: LatLng) => { setPos(at); setPicked(true); };
-  const [gpsError, setGpsError] = useState("");
-  const useGps = () =>
-    navigator.geolocation.getCurrentPosition(
-      (g) => { setGpsError(""); pick([g.coords.latitude, g.coords.longitude]); },
-      () => setGpsError("Couldn't get your location. Tap the map instead."),
-      { enableHighAccuracy: true, timeout: 10_000 },
-    );
   return (
     <ActionForm action={saveLocation.bind(null, p.id)} className="space-y-5">
-      <div>
-        <Button variant="secondary" onClick={useGps} className="w-full sm:w-auto"><Icon name="pin" className="size-4" /> I&apos;m at the boarding now: use my location</Button>
-        {gpsError && <p className="mt-1 text-xs text-red-600">{gpsError}</p>}
-        <p className="mt-3 mb-1.5 text-sm text-slate-600">Or tap the map / drag the red pin to your gate.</p>
-        <PinPicker value={pos} onChange={pick} />
-        <input type="hidden" name="lat" value={picked ? pos[0] : ""} />
-        <input type="hidden" name="lng" value={picked ? pos[1] : ""} />
-        <FieldError name="lat" />
-      </div>
+      <PinField initial={p.pin_set ? [p.lat, p.lng] : undefined} />
       <Field name="address_hint" label="Directions" optional hint="Shown publicly. A landmark is enough, e.g. Near Hindagala temple junction">
         <Input id="address_hint" name="address_hint" defaultValue={p.address_hint} />
       </Field>
@@ -213,9 +195,9 @@ function RoomForm({ p, room, onDone }: { p: Property; room?: Room; onDone: () =>
   const limits = unitLimits(unit);
   // New units start from what the owner said about bills in the costs step.
   const included = [
-    { name: "food_included", label: "Food included", on: room ? room.food_included : false },
-    { name: "water_included", label: "Water bill included", on: room ? room.water_included : !!p.contact && p.water === "included" },
-    { name: "electricity_included", label: "Electricity bill included", on: room ? room.electricity_included : !!p.contact && p.electricity === "included" },
+    { name: "food_included", label: "Food", on: room?.food_included },
+    { name: "water_included", label: "Water bill", on: room ? room.water_included : p.water === "included" || undefined },
+    { name: "electricity_included", label: "Electricity bill", on: room ? room.electricity_included : p.electricity === "included" || undefined },
   ];
   const [type, setType] = useState<Room["room_type"]>(room?.room_type ?? "shared");
   const [beds, setBeds] = useState(room?.total_beds ?? 2);
@@ -223,7 +205,7 @@ function RoomForm({ p, room, onDone }: { p: Property; room?: Room; onDone: () =>
   const [area, setArea] = useState(room?.floor_area_sqft ? String(room.floor_area_sqft) : "");
   const [len, setLen] = useState("");
   const [wid, setWid] = useState("");
-  const [fixed, setFixed] = useState(room ? room.rent_min === room.rent_max : false);
+  const [fixed, setFixed] = useState(room?.rent_min != null && room.rent_min === room.rent_max);
   const [min, setMin] = useState(room?.rent_min ? String(room.rent_min) : "");
 
   const computeArea = (l: string, w: string) => {
@@ -244,7 +226,7 @@ function RoomForm({ p, room, onDone }: { p: Property; room?: Room; onDone: () =>
             {UNIT_TYPES.map((t) => <option key={t} value={t}>{UNIT_TYPE_LABEL[t]}</option>)}
           </Select>
         </Field>
-        <Field name="label" label="Name">
+        <Field name="label" label="Name" optional>
           <Input id="label" name="label" placeholder={UNIT_EXAMPLE[unit]} maxLength={40} defaultValue={room?.label} />
         </Field>
         {!isRoom && <input type="hidden" name="room_type" value={beds === 1 ? "single" : "shared"} />}
@@ -270,7 +252,7 @@ function RoomForm({ p, room, onDone }: { p: Property; room?: Room; onDone: () =>
         </Field>
       </div>
       <div>
-        <Field name="floor_area_sqft" label="Floor area (sq ft)">
+        <Field name="floor_area_sqft" label="Floor area (sq ft)" optional>
           <div className="flex flex-wrap items-center gap-2">
             <Input id="floor_area_sqft" name="floor_area_sqft" type="number" min={30} max={limits.area} value={area} onChange={(e) => setArea(e.target.value)} className="w-28" />
             <span className="text-sm text-slate-500">or measure:</span>
@@ -282,7 +264,7 @@ function RoomForm({ p, room, onDone }: { p: Property; room?: Room; onDone: () =>
       </div>
       <div>
         <div className="flex items-center justify-between">
-          <Label>Monthly price (Rs.)</Label>
+          <Label hint="(optional)">Monthly price (Rs.)</Label>
           <label className="mb-1.5 flex items-center gap-1.5 text-xs text-slate-600">
             <input type="checkbox" checked={fixed} onChange={(e) => setFixed(e.target.checked)} className="accent-brand-600" /> Fixed price
           </label>
@@ -303,7 +285,7 @@ function RoomForm({ p, room, onDone }: { p: Property; room?: Room; onDone: () =>
             <input type="hidden" name="rent_max" value={min} />
           ) : (
             <Field name="rent_max" label={<span className="text-xs text-slate-500">Up to</span>}>
-              <Input id="rent_max" name="rent_max" type="number" min={1000} max={maxRent(basis)} step={500} defaultValue={room?.rent_max} />
+              <Input id="rent_max" name="rent_max" type="number" min={1000} max={maxRent(basis)} step={500} defaultValue={room?.rent_max ?? ""} />
             </Field>
           )}
         </div>
@@ -323,16 +305,21 @@ function RoomForm({ p, room, onDone }: { p: Property; room?: Room; onDone: () =>
         <Label>Included in the price</Label>
         <div className="grid gap-2 sm:grid-cols-3">
           {included.map((x) => (
-            <label key={x.name} className="flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm has-[:checked]:border-brand-500">
-              <input type="checkbox" name={x.name} defaultChecked={x.on} className="size-4 accent-brand-600" /> {x.label}
+            <label key={x.name} className="text-sm">
+              <span className="mb-1 block text-xs text-slate-500">{x.label}</span>
+              <Select name={x.name} defaultValue={x.on == null ? "" : x.on ? "yes" : "no"}>
+                <option value="">Not sure yet</option>
+                <option value="yes">Included</option>
+                <option value="no">Not included</option>
+              </Select>
             </label>
           ))}
         </div>
       </div>
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field name="sanitary" label="Sanitary facilities">
+        <Field name="sanitary" label="Sanitary facilities" optional>
           <Select id="sanitary" name="sanitary" defaultValue={room?.sanitary ?? ""}>
-            <option value="" disabled>Choose one</option>
+            <option value="">Not sure yet</option>
             {SANITARY_TYPES.map((s) => <option key={s} value={s}>{SANITARY_LABEL[s]}</option>)}
           </Select>
         </Field>
@@ -370,7 +357,7 @@ export function RoomsEditor({ p, next }: { p: Property; next: string }) {
             <div className="min-w-0 sm:flex-1">
               <p className="font-medium text-slate-900">{r.label}</p>
               <p className="text-sm text-slate-600">
-                {unitLabel(r)} · {r.total_beds} bed{r.total_beds === 1 ? "" : "s"} ({r.vacant_beds} free) · {r.floor_area_sqft} sq ft · {priceRange(r.rent_min, r.rent_max)} {RENT_BASIS_LABEL[r.rent_basis]}
+                {unitLabel(r)} · {r.total_beds} bed{r.total_beds === 1 ? "" : "s"} ({r.vacant_beds} free) · {r.floor_area_sqft ? `${r.floor_area_sqft} sq ft · ` : ""}{priceRange(r.rent_min, r.rent_max)} {r.rent_min != null && RENT_BASIS_LABEL[r.rent_basis]}
               </p>
               {r.rent_note && <p className="text-xs text-slate-500">{r.rent_note}</p>}
               <UnitFeatures unit={r} className="mt-2" />

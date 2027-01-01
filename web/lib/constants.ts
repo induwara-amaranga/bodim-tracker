@@ -42,6 +42,9 @@ export type FacilityKey = keyof typeof FACILITIES;
 export const FACILITY_KEYS = Object.keys(FACILITIES) as [FacilityKey, ...FacilityKey[]];
 
 export const GENDER_LABEL = { male: "Boys", female: "Girls", mixed: "Mixed" } as const;
+/** Used when nobody typed a name. */
+export const defaultTitle = (g: keyof typeof GENDER_LABEL, area: Area) =>
+  `${g === "mixed" ? "Bodim" : `${GENDER_LABEL[g]}' bodim`} ${area === "Other" ? "near Peradeniya" : `in ${area}`}`;
 export const ROOM_TYPE_LABEL = { single: "Single", shared: "Shared" } as const;
 /** Kinds of bodim unit. Limits match the checks on public.rooms. */
 export const UNIT_TYPE_LABEL = { house: "Whole house", floor: "Floor", annex: "Annex", room: "Room", other: "Other" } as const;
@@ -63,6 +66,7 @@ export const SANITARY_LABEL = {
 export type SanitaryType = keyof typeof SANITARY_LABEL;
 export const SANITARY_TYPES = Object.keys(SANITARY_LABEL) as [SanitaryType, ...SanitaryType[]];
 export const BILL_LABEL = { included: "Included", separate: "Paid separately", fixed: "Fixed monthly charge" } as const;
+export const billLabel = (b: keyof typeof BILL_LABEL | null) => (b ? BILL_LABEL[b] : "Not given yet");
 export const REPORT_REASON_LABEL = {
   not_available: "No longer available",
   wrong_price: "Wrong price",

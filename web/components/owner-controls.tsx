@@ -66,11 +66,11 @@ export function RoomStatusPicker({ room }: { room: Room }) {
 /** Quick edit for one bodim unit: capacity, available places, floor area and price. The rest is in the full form. */
 export function UnitQuickEditor({ room }: { room: Room }) {
   const max = unitLimits(room.unit_type);
-  const num = (name: string, label: string, value: number, limit: number, step = 1) => (
+  const num = (name: string, label: string, value: number | null, limit: number, step = 1) => (
     <div>
       <label>
         <span className="mb-1.5 block text-xs font-medium text-slate-700">{label}</span>
-        <Input key={value} name={name} type="number" min={0} max={limit} step={step} defaultValue={value} />
+        <Input key={value} name={name} type="number" min={0} max={limit} step={step} defaultValue={value ?? ""} />
       </label>
       <FieldError name={name} />
     </div>
@@ -78,7 +78,8 @@ export function UnitQuickEditor({ room }: { room: Room }) {
   return (
     <details className="group">
       <summary className="inline-flex cursor-pointer list-none flex-wrap items-center gap-1 text-sm text-slate-600 hover:text-slate-900">
-        {room.floor_area_sqft} sq ft · <span className="font-medium text-slate-900">{priceRange(room.rent_min, room.rent_max)}</span> / month {RENT_BASIS_LABEL[room.rent_basis]}
+        {room.floor_area_sqft && <>{room.floor_area_sqft} sq ft · </>}<span className="font-medium text-slate-900">{priceRange(room.rent_min, room.rent_max)}</span>
+        {room.rent_min != null && <> / month {RENT_BASIS_LABEL[room.rent_basis]}</>}
         <Icon name="edit" className="size-3.5 text-slate-400" />
       </summary>
       <ActionForm action={updateUnitBasics.bind(null, room.id)} className="mt-2 space-y-3 rounded-lg bg-slate-50 p-3">
@@ -123,6 +124,16 @@ export function StillAccurateButton({ id, urgent }: { id: string; urgent: boolea
   return (
     <Button variant={urgent ? "primary" : "secondary"} onClick={() => run(() => confirmStillAccurate(id))} disabled={pending} className="w-full sm:w-auto">
       {pending ? <Spinner /> : <Icon name="check" className="size-4" />} No changes in any unit
+    </Button>
+  );
+}
+
+/** Admin: the details are still right (e.g. after a phone call). Dates the listing and all its units today. */
+export function MarkUpdatedButton({ id, title, compact }: { id: string; title: string; compact?: boolean }) {
+  const { pending, run } = useAction();
+  return (
+    <Button variant={compact ? "secondary" : "primary"} size="sm" onClick={() => run(() => confirmStillAccurate(id))} disabled={pending} aria-label={`Mark ${title} as updated`}>
+      {pending ? <Spinner /> : <Icon name="check" className="size-4" />} Mark updated
     </Button>
   );
 }

@@ -4,6 +4,7 @@ import { contactStats, enquiriesFor, ownerProperties, reviewsFor, capacityOf } f
 import { requireRole } from "@/lib/session";
 import { unitLabel } from "@/lib/constants";
 import { freshness } from "@/lib/format";
+import { missingDetails } from "@/lib/wizard";
 import type { Property, Review } from "@/lib/types";
 import { FreshnessBadge, PhotoTile, RatingInline, StatusBadge, UnitFreshness, UnitRating } from "@/components/listing";
 import { NoChangesButton, RoomStatusPicker, StillAccurateButton, UnitQuickEditor, UnpublishButton, VacancyStepper } from "@/components/owner-controls";
@@ -49,7 +50,7 @@ export default async function OwnerDashboard({ searchParams }: { searchParams: P
       {props.length === 0 ? (
         <Card>
           <EmptyState icon="home" title="No housing units yet">
-            Add your first house or building, then the bodim units in it: the whole house, a floor or each room. It takes about 10 minutes.
+            Add your first house or building, then the bodim units in it: the whole house, a floor or each room. You can start with just your phone number, the map location and how many people can stay.
             <div className="mt-3"><ButtonLink href="/owner/listings/new">Add a housing unit</ButtonLink></div>
           </EmptyState>
         </Card>
@@ -63,6 +64,7 @@ export default async function OwnerDashboard({ searchParams }: { searchParams: P
 async function ListingPanel({ p, reviews }: { p: Property; reviews: Review[] }) {
   const stats = await contactStats(p.id);
   const f = freshness(p.last_confirmed_at);
+  const missing = missingDetails(p);
   const free = p.rooms.reduce((a, r) => a + (r.status === "available" ? r.vacant_beds : 0), 0);
   return (
     <Card className="overflow-hidden">
@@ -80,7 +82,13 @@ async function ListingPanel({ p, reviews }: { p: Property; reviews: Review[] }) 
           {p.status === "rejected" && p.rejection_reason && <Notice tone="red" className="mt-2">Not approved: {p.rejection_reason} Fix it and submit again.</Notice>}
           {p.status === "suspended" && <Notice tone="red" className="mt-2">The admin has hidden this listing, so students can&apos;t see it.{p.rejection_reason && ` Reason: ${p.rejection_reason}`}</Notice>}
           {p.status === "pending" && <p className="mt-2 text-sm text-amber-700">Waiting for our check. We&apos;ll call you soon.</p>}
-          {p.status === "draft" && <p className="mt-2 text-sm text-slate-600">Not finished yet. Complete the steps and submit it for review.</p>}
+          {p.status === "draft" && <p className="mt-2 text-sm text-slate-600">Not submitted yet. <Link href={`/owner/listings/${p.id}/edit/submit`} className="font-medium text-brand-700 underline">Check and submit it</Link></p>}
+          {missing.length > 0 && (
+            <p className="mt-2 text-sm text-slate-600">
+              You can still add:{" "}
+              {missing.map((m, i) => <span key={m.label}>{i > 0 && ", "}<Link href={`/owner/listings/${p.id}/edit/${m.step}`} className="font-medium text-brand-700 hover:underline">{m.label}</Link></span>)}
+            </p>
+          )}
           <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-slate-600">
             {p.status === "approved" && (
               <>

@@ -35,11 +35,12 @@ export type Room = {
   room_type: RoomType;
   total_beds: number;
   vacant_beds: number;
-  floor_area_sqft: number;
+  /** null = not given yet. Same for the prices: both are set or neither is. */
+  floor_area_sqft: number | null;
   /** What rent_min and rent_max cover: one person, or the whole unit. */
   rent_basis: RentBasis;
-  rent_min: number;
-  rent_max: number;
+  rent_min: number | null;
+  rent_max: number | null;
   rent_note?: string;
   attached_bath: boolean;
   // undefined = the owner hasn't said yet
@@ -65,13 +66,15 @@ export type Property = {
   owner_id: string | null;
   /** Owner's name, for the admin pages. */
   owner_name?: string;
+  owner_username?: string;
+  owner_email?: string;
   managed_by_admin: boolean;
   claim_code?: string;
   title: string;
   description: string;
   area: Area;
   address_hint?: string;
-  /** Exact pin (private). The public point is derived from it, see publicPoint(). */
+  /** Exact pin (private). The public point is derived from it, see publicPoint(). Meaningless until pin_set. */
   lat: number;
   lng: number;
   pin_set: boolean;
@@ -79,11 +82,12 @@ export type Property = {
   gender_policy: Gender;
   facilities: FacilityKey[];
   house_rules?: string;
-  advance_amount: number;
+  // null = the owner hasn't said yet
+  advance_amount: number | null;
   advance_months?: number;
-  electricity: BillPolicy;
+  electricity: BillPolicy | null;
   electricity_note?: string;
-  water: BillPolicy;
+  water: BillPolicy | null;
   water_note?: string;
   other_charges?: string;
   contact: Contact | null;
@@ -157,14 +161,15 @@ export type SearchRow = {
   area: Area;
   gender_policy: Gender;
   facilities: FacilityKey[];
-  min_rent: number;
-  max_rent: number;
+  // null = the owner hasn't given it yet
+  min_rent: number | null;
+  max_rent: number | null;
   vacant_beds: number;
   room_types: RoomType[];
   /** "Whole house", "Shared room"… of the units with free beds. */
   unit_labels?: string[];
-  min_area_sqft: number;
-  max_area_sqft: number;
+  min_area_sqft: number | null;
+  max_area_sqft: number | null;
   capacity: number;
   distance_m: number;
   lat: number;

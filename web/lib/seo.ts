@@ -48,11 +48,11 @@ export function listingTitle(p: Property) {
 /** The key facts first, because search results cut descriptions at about 160 characters. */
 export function listingDescription(p: Property) {
   const rent = rentOf(p), free = freeBeds(p);
-  const distance = haversine(publicPoint(p.lat, p.lng, p.show_exact_location), CAMPUS);
+  const distance = p.pin_set && haversine(publicPoint(p.lat, p.lng, p.show_exact_location), CAMPUS);
   const facts = [
     `${free} free bed${free === 1 ? "" : "s"}`,
     rent && `${priceRange(rent.min, rent.max)} a month per person`,
-    `${distanceLabel(distance)} from the ${UNIVERSITY.name}`,
+    distance === false ? `near the ${UNIVERSITY.name}` : `${distanceLabel(distance)} from the ${UNIVERSITY.name}`,
   ].filter(Boolean).join(", ");
   const text = `${facts}. ${p.description.replace(/\s+/g, " ").trim()}`.trim();
   return text.length <= 160 ? text : `${text.slice(0, 157).replace(/\s+\S*$/, "")}…`;
@@ -95,7 +95,7 @@ export function listingJsonLd(p: Property) {
     ...(p.description && { description: p.description }),
     ...(photos.length && { image: photos }),
     address: { "@type": "PostalAddress", addressLocality: place(p), addressRegion: "Central Province", addressCountry: "LK" },
-    geo: { "@type": "GeoCoordinates", latitude, longitude },
+    ...(p.pin_set && { geo: { "@type": "GeoCoordinates", latitude, longitude } }),
     ...(rent && { priceRange: `${lkr(rent.min)} - ${lkr(rent.max)} per person per month` }),
     amenityFeature: p.facilities.map((f) => ({ "@type": "LocationFeatureSpecification", name: FACILITIES[f], value: true })),
     ...(p.rating_count > 0 && p.rating_avg != null && {

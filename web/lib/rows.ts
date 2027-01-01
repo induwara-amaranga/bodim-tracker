@@ -46,7 +46,7 @@ export function toRoom(r: Row): Room {
 
 /** Columns to select for a full Property. `property_private` is returned only to the owner and admin (RLS). */
 export const PROPERTY_SELECT =
-  "*, lat, lng, rooms(*), property_photos(*), property_private(*, exact_lat, exact_lng), owner:profiles!properties_owner_id_fkey(full_name, email)";
+  "*, lat, lng, rooms(*), property_photos(*), property_private(*, exact_lat, exact_lng), owner:profiles!properties_owner_id_fkey(full_name, username, email)";
 /** Same, for the public: never ask for private columns. */
 export const PUBLIC_PROPERTY_SELECT = "*, lat, lng, rooms(*), property_photos(*)";
 
@@ -59,7 +59,9 @@ export function toProperty(r: Row): Property {
   return {
     id: r.id,
     owner_id: r.owner_id,
-    owner_name: owner ? owner.full_name || owner.email : undefined,
+    owner_name: owner ? owner.full_name || owner.username || owner.email : undefined,
+    owner_username: opt(owner?.username),
+    owner_email: opt(owner?.email),
     managed_by_admin: r.managed_by_admin,
     claim_code: opt(priv?.claim_code),
     title: r.title,
@@ -73,7 +75,7 @@ export function toProperty(r: Row): Property {
     gender_policy: r.gender_policy,
     facilities: r.facilities ?? [],
     house_rules: opt(r.house_rules),
-    advance_amount: r.advance_amount ?? 0,
+    advance_amount: r.advance_amount ?? null,
     advance_months: num(r.advance_months) ?? undefined,
     electricity: r.electricity,
     electricity_note: opt(r.electricity_note),

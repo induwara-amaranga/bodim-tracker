@@ -15,11 +15,11 @@ export default async function StaleCallList() {
     <>
       <PageHeader
         title="Call list"
-        description="Admin-managed boardings get no reminder emails. Call each owner, update the free beds if needed, then mark it confirmed. About 30 minutes a week."
+        description="These owners get no reminder emails: you manage the boarding, or they have no email address. Call each owner, update the free beds if needed, then mark it confirmed. About 30 minutes a week."
       />
       <Card>
         {list.length === 0 ? (
-          <EmptyState icon="check" title="Nothing to call about">All admin-managed listings were confirmed in the last week.</EmptyState>
+          <EmptyState icon="check" title="Nothing to call about">All of these listings were confirmed in the last week.</EmptyState>
         ) : (
           <ul className="divide-y divide-slate-100">
             {list.map((p) => (

@@ -8,24 +8,27 @@ export function cn(...parts: (string | false | null | undefined)[]) {
 const lkrFmt = new Intl.NumberFormat("en-LK", { maximumFractionDigits: 0 });
 export const lkr = (n: number) => `Rs. ${lkrFmt.format(n)}`;
 
-export function priceRange(min: number, max: number) {
+export function priceRange(min: number | null, max: number | null) {
+  if (min == null || max == null) return "Price not given yet";
   return min === max ? lkr(min) : `${lkr(min)} – ${lkrFmt.format(max)}`;
 }
 
 /** Per-person price, whichever way the owner set it (SQL: rooms.person_rent_min / max). */
 export function rentPerPerson(r: Pick<Room, "rent_basis" | "rent_min" | "rent_max" | "total_beds">) {
+  if (r.rent_min == null || r.rent_max == null) return null;
   const by = r.rent_basis === "unit" ? r.total_beds : 1;
   return { min: Math.round(r.rent_min / by), max: Math.round(r.rent_max / by) };
 }
 
-/** Lowest and highest per-person price across units, or null when there are none. */
+/** Lowest and highest per-person price across units, or null when no unit has a price. */
 export function rentRange(rooms: Room[]) {
-  if (!rooms.length) return null;
-  const xs = rooms.map(rentPerPerson);
+  const xs = rooms.flatMap((r) => rentPerPerson(r) ?? []);
+  if (!xs.length) return null;
   return { min: Math.min(...xs.map((x) => x.min)), max: Math.max(...xs.map((x) => x.max)) };
 }
 
-export function sqftRange(min: number, max: number) {
+export function sqftRange(min: number | null, max: number | null) {
+  if (min == null || max == null) return null;
   return min === max ? `${min} sq ft` : `${min}–${max} sq ft`;
 }
 

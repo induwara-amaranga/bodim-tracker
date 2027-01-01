@@ -3,10 +3,11 @@ import { requireRole } from "@/lib/session";
 
 const tabs = [
   { href: "/admin", label: "Listings" },
+  { href: "/admin/quick-add", label: "+ Quick add" },
+  { href: "/admin/users", label: "Users" },
   { href: "/admin/reviews", label: "Reviews" },
   { href: "/admin/stale", label: "Call list" },
   { href: "/admin/reports", label: "Reports" },
-  { href: "/owner/listings/new", label: "+ Add for an owner" },
 ];
 
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {

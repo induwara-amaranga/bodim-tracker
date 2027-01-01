@@ -42,7 +42,7 @@ function FitTo({ points }: { points: LatLng[] }) {
   return null;
 }
 
-export type MapListing = { id: string; title: string; lat: number; lng: number; min_rent: number; max_rent: number; vacant_beds: number };
+export type MapListing = { id: string; title: string; lat: number; lng: number; min_rent: number | null; max_rent: number | null; vacant_beds: number };
 
 export function SearchMap({ rows, near, className = "h-[70vh]" }: { rows: MapListing[]; near?: LatLng | null; className?: string }) {
   const points: LatLng[] = [CAMPUS, ...rows.map((r) => [r.lat, r.lng] as LatLng), ...(near ? [near] : [])];
@@ -53,11 +53,11 @@ export function SearchMap({ rows, near, className = "h-[70vh]" }: { rows: MapLis
       <Marker position={CAMPUS} icon={campusIcon} />
       {near && <Marker position={near} icon={pinIcon}><Popup>Your pin</Popup></Marker>}
       {rows.map((r) => (
-        <Marker key={r.id} position={[r.lat, r.lng]} icon={priceIcon(`Rs. ${Math.round(r.min_rent / 1000)}k`)}>
+        <Marker key={r.id} position={[r.lat, r.lng]} icon={priceIcon(r.min_rent == null ? "Ask price" : `Rs. ${Math.round(r.min_rent / 1000)}k`)}>
           <Popup>
             <strong>{r.title}</strong>
             <br />
-            {priceRange(r.min_rent, r.max_rent)} / month · {r.vacant_beds} free
+            {priceRange(r.min_rent, r.max_rent)}{r.min_rent != null && " / month"} · {r.vacant_beds} free
             <br />
             <Link href={`/listing/${r.id}`}>View boarding →</Link>
           </Popup>

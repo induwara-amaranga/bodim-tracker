@@ -26,7 +26,8 @@ export function navFor(role?: Role): NavLink[] {
   );
   if (role === "admin") links.push(
     { href: "/admin", label: "Admin", icon: "dashboard" },
-    { href: "/owner/listings/new", label: "Add a listing", icon: "plus" },
+    { href: "/admin/quick-add", label: "Quick add", icon: "plus" },
+    { href: "/admin/users", label: "Users", icon: "users" },
     { href: "/admin/reviews", label: "Reviews", icon: "star" },
     { href: "/admin/stale", label: "Call list", icon: "phone" },
     { href: "/admin/reports", label: "Reports", icon: "flag" },
@@ -36,7 +37,7 @@ export function navFor(role?: Role): NavLink[] {
 }
 
 /** Shorter list for the desktop header bar; the quick access panel shows them all. */
-const HEADER_HIDDEN = new Set(["/owner/listings/new", "/admin/reports"]);
+const HEADER_HIDDEN = new Set(["/owner/listings/new", "/admin/reports", "/admin/users"]);
 
 export async function SiteHeader() {
   const user = await currentUser();
