@@ -31,27 +31,40 @@ const campusIcon = L.divIcon({
   iconSize: [0, 0],
 });
 
-function FitTo({ points }: { points: LatLng[] }) {
+function FitTo({ points, bottom = 40 }: { points: LatLng[]; bottom?: number }) {
   const map = useMap();
   // Compared by value: a new array with the same points must not undo the visitor's own zoom.
   const key = JSON.stringify(points);
   useEffect(() => {
     const at = JSON.parse(key) as LatLng[];
-    if (at.length > 1) map.fitBounds(L.latLngBounds(at), { padding: [40, 40], maxZoom: 15, animate: false });
-  }, [map, key]);
+    if (at.length > 1) map.fitBounds(L.latLngBounds(at), { paddingTopLeft: [40, 40], paddingBottomRight: [40, bottom], maxZoom: 15, animate: false });
+  }, [map, key, bottom]);
   return null;
 }
 
 export type MapListing = { id: string; title: string; lat: number; lng: number; min_rent: number | null; max_rent: number | null; vacant_beds: number };
 
-export function SearchMap({ rows, near, className = "h-[70vh]" }: { rows: MapListing[]; near?: LatLng | null; className?: string }) {
-  const points: LatLng[] = [CAMPUS, ...rows.map((r) => [r.lat, r.lng] as LatLng), ...(near ? [near] : [])];
+const circleStyle = { color: "#4338ca", weight: 2, fillOpacity: 0.08 };
+/** The corners of the square around a circle. 111,320 m is one degree of latitude. */
+function corners([lat, lng]: LatLng, metres: number): LatLng[] {
+  const dLat = metres / 111_320, dLng = dLat / Math.cos((lat * Math.PI) / 180);
+  return [[lat - dLat, lng - dLng], [lat + dLat, lng + dLng]];
+}
+
+/** `near` and `radius` may be a choice not searched yet; `fit` is the current search, which decides where the map is zoomed to. */
+export function SearchMap({ rows, near, radius, fit, onPick, className = "h-[70vh]" }: {
+  rows: MapListing[]; near: LatLng | null; radius?: number; fit: { near: LatLng | null; radius?: number }; onPick: (p: LatLng) => void; className?: string;
+}) {
+  const points: LatLng[] = fit.radius ? corners(fit.near ?? CAMPUS, fit.radius)
+    : [CAMPUS, ...rows.map((r) => [r.lat, r.lng] as LatLng), ...(fit.near ? [fit.near] : [])];
   return (
     <MapContainer center={CAMPUS} zoom={14} scrollWheelZoom className={`w-full rounded-xl ${className}`}>
       <TileLayer {...TILE} />
-      <FitTo points={points} />
+      <FitTo points={points} bottom={fit.near ? 160 : 40} />{/* room for the radius controls */}
       <Marker position={CAMPUS} icon={campusIcon} />
-      {near && <Marker position={near} icon={pinIcon}><Popup>Your pin</Popup></Marker>}
+      <Clicks onPick={onPick} />
+      {radius && <Circle center={near ?? CAMPUS} radius={radius} interactive={false} pathOptions={circleStyle} />}
+      {near && <DraggablePin at={near} onMove={onPick} />}
       {rows.map((r) => (
         <Marker key={r.id} position={[r.lat, r.lng]} icon={priceIcon(r.min_rent == null ? "Ask price" : `Rs. ${Math.round(r.min_rent / 1000)}k`)}>
           <Popup>
@@ -82,6 +95,12 @@ export function ListingMap({ point, approximate, className = "h-64" }: { point: 
   );
 }
 
+function DraggablePin({ at, onMove }: { at: LatLng; onMove: (p: LatLng) => void }) {
+  return (
+    <Marker position={at} icon={pinIcon} draggable
+      eventHandlers={{ dragend: (e) => { const p = e.target.getLatLng(); onMove([p.lat, p.lng]); } }} />
+  );
+}
 function Clicks({ onPick }: { onPick: (p: LatLng) => void }) {
   useMapEvents({ click: (e) => onPick([e.latlng.lat, e.latlng.lng]) });
   return null;
@@ -95,17 +114,13 @@ function Follow({ at }: { at: LatLng }) {
 }
 
 /** Click the map or drag the pin. Used by owners (boarding location) and students (search near). */
-export function PinPicker({ value, onChange, className = "h-72" }: { value: LatLng; onChange: (p: LatLng) => void; className?: string }) {
+export function PinPicker({ value, onChange, radius, className = "h-72" }: { value: LatLng; onChange: (p: LatLng) => void; radius?: number; className?: string }) {
   return (
     <MapContainer center={value} zoom={15} scrollWheelZoom className={`w-full rounded-xl ${className}`}>
       <TileLayer {...TILE} />
       <Marker position={CAMPUS} icon={campusIcon} />
-      <Marker
-        position={value}
-        icon={pinIcon}
-        draggable
-        eventHandlers={{ dragend: (e) => { const p = e.target.getLatLng(); onChange([p.lat, p.lng]); } }}
-      />
+      {radius && <Circle center={value} radius={radius} interactive={false} pathOptions={circleStyle} />}
+      <DraggablePin at={value} onMove={onChange} />
       <Clicks onPick={onChange} />
       <Follow at={value} />
     </MapContainer>

@@ -76,6 +76,8 @@ export const REPORT_REASON_LABEL = {
   other: "Something else",
 } as const;
 
+/** Search radius in metres, for the sliders. */
+export const MIN_RADIUS = 200, MAX_RADIUS = 10_000, DEFAULT_RADIUS = 1000;
 export const DISTANCE_OPTIONS = [
   { value: 500, label: "500 m" },
   { value: 1000, label: "1 km" },

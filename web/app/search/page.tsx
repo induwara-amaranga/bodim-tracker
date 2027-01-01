@@ -6,7 +6,7 @@ import { cn } from "@/lib/format";
 import { pageMeta } from "@/lib/seo";
 import { FilterPanel, SortSelect } from "@/components/search/filter-panel";
 import { ListingCard } from "@/components/listing";
-import { SearchMap } from "@/components/map/lazy";
+import { AreaSearch } from "@/components/search/area-search";
 import { Icon } from "@/components/icons";
 import { ButtonLink, Card, EmptyState, Notice } from "@/components/ui";
 
@@ -91,7 +91,7 @@ export default async function SearchPage({ searchParams }: Props) {
                   )}
                 </Notice>
               )}
-              <SearchMap rows={mapRows} near={near} />
+              <AreaSearch key={toSearchString(q)} q={q} rows={mapRows} />
             </>
           )}
           {q.view === "list" && total === 0 && (

@@ -1,14 +1,15 @@
 "use client";
 import { useRouter } from "next/navigation";
 import { useState, useTransition, type ReactNode } from "react";
-import { AREAS, CAMPUS, DISTANCE_OPTIONS, FACILITIES, FACILITY_KEYS } from "@/lib/constants";
+import { AREAS, CAMPUS, DEFAULT_RADIUS, DISTANCE_OPTIONS, FACILITIES, FACILITY_KEYS } from "@/lib/constants";
 import { cn } from "@/lib/format";
-import { EMPTY_QUERY, toSearchString, type SearchQuery } from "@/lib/search-params";
+import { EMPTY_QUERY, nearString, toSearchString, type SearchQuery } from "@/lib/search-params";
 import type { LatLng } from "@/lib/types";
 import { Icon } from "../icons";
 import { Button, Input } from "../ui";
 import { Spinner } from "../forms";
 import { PinPicker } from "../map/lazy";
+import { RadiusSlider } from "./area-search";
 
 type Opt<T> = { value: T; label: string };
 
@@ -156,14 +157,18 @@ export function FilterPanel({ initial, activeCount }: { initial: SearchQuery; ac
             <p className="mb-2 mt-4 text-xs font-medium text-slate-600">Max distance</p>
             <Segmented label="Max distance" value={q.dist} onChange={(v) => set("dist", v)}
               options={[{ value: undefined, label: "Any" }, ...DISTANCE_OPTIONS.map((d) => ({ value: d.value as number, label: d.label }))]} />
+            {q.dist && <div className="mt-3"><RadiusSlider value={q.dist} onChange={(v) => set("dist", v)} /></div>}
             <p className="mb-2 mt-4 text-xs font-medium text-slate-600">Measure distance from</p>
             <Segmented label="Measure distance from" value={fromPin ? "pin" : "campus"}
-              onChange={(v) => { setFromPin(v === "pin"); if (v === "pin" && !q.near) set("near", CAMPUS.join(",")); }}
+              onChange={(v) => {
+                setFromPin(v === "pin");
+                if (v === "pin") setQ((prev) => ({ ...prev, near: prev.near ?? nearString(CAMPUS), dist: prev.dist ?? DEFAULT_RADIUS }));
+              }}
               options={[{ value: "campus", label: "Campus" }, { value: "pin", label: "A place I pick" }]} />
             {fromPin && (
               <div className="mt-3">
                 <p className="mb-1.5 text-xs text-slate-500">Tap the map or drag the red pin to your faculty, tuition class or workplace.</p>
-                <PinPicker value={pin} onChange={(p) => set("near", `${p[0].toFixed(5)},${p[1].toFixed(5)}`)} className="h-56" />
+                <PinPicker value={pin} radius={q.dist} onChange={(p) => set("near", nearString(p))} className="h-56" />
               </div>
             )}
           </Group>

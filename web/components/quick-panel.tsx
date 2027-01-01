@@ -19,7 +19,7 @@ const QUICK_SEARCHES: { href: string; label: string; icon: IconName }[] = [
   { href: "/search?max_rent=10000", label: "Under Rs. 10,000", icon: "search" },
   { href: "/search?dist=1000", label: "Within 1 km", icon: "walk" },
   { href: "/search?room_type=single", label: "Single rooms", icon: "bed" },
-  { href: "/search?view=map", label: "Map view", icon: "map" },
+  { href: "/search?view=map", label: "Around a place", icon: "map" },
 ];
 
 const ROLE_TONE: Record<Role, string> = {

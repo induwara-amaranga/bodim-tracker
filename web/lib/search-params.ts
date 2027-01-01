@@ -41,6 +41,8 @@ export function parseSearch(raw: RawParams): SearchQuery {
 export const nearPoint = (q: SearchQuery): [number, number] | null =>
   q.near ? (q.near.split(",").map(Number) as [number, number]) : null;
 
+export const nearString = ([lat, lng]: readonly [number, number]) => `${lat.toFixed(5)},${lng.toFixed(5)}`;
+
 const DEFAULTS: Partial<Record<keyof SearchQuery, unknown>> = { beds: 1, sort: "distance", page: 1, view: "list" };
 
 /** Query → URL search string, leaving out defaults so shared links stay short. */
